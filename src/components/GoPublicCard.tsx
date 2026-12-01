@@ -78,7 +78,9 @@ function pendingKycNote(kyc: PublicStatus['kycStatus']): { text: string; link?: 
 
 // Shown on Profile and Dashboard for transporters who joined through a shipper's invite.
 // Legacy transporters (not eligible) never see it.
-const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boolean }> = ({ banner, sidebar, wide }) => {
+// `strip`: Profile's quiet one-line status (neutral, no marketing figure); otherwise like `wide`.
+const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boolean; strip?: boolean }> = ({ banner, sidebar, wide: wideProp, strip }) => {
+  const wide = wideProp || strip;
   const { status, refresh } = usePublicStatus();
   const { needsSetup, setupPath } = useRateSetup();
   const [busy, setBusy] = useState(false);
@@ -183,6 +185,31 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
             {kycNote.link && <> <Link to={kycNote.link} className="underline underline-offset-2">Open KYC</Link></>}
           </p>
           <button onClick={withdraw} disabled={busy} className="mt-2 text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-800 disabled:opacity-60 dark:text-blue-300">Withdraw request</button>
+        </div>
+      </div>
+    );
+  }
+  if (strip) {
+    const text = v === 'rejected'
+      ? `Your last request wasn't approved${status.rejectionReason ? `: ${status.rejectionReason}` : ''}. Update your info and try again.`
+      : needsSetup
+        ? 'Private: only your inviting shipper sees you. Add rates so every shipper can book you.'
+        : kycPending
+          ? 'Private: only your inviting shipper sees you. Request to go public now; we approve it once your KYC is verified.'
+          : 'Private: only your inviting shipper sees you. Go public so every shipper can find and book you.';
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 dark:border-[#1d3f5c] dark:bg-[#0d2438]">
+        <span className={`h-2 w-2 flex-none rounded-full ${v === 'rejected' ? 'bg-red-500' : 'bg-amber-500'}`} />
+        <p className="min-w-[240px] flex-1 text-sm text-slate-700 dark:text-[#c9dbec]">{text}</p>
+        <div className="flex flex-none items-center gap-4">
+          {needsSetup ? (
+            <Link to={setupPath} className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700">Set up rates</Link>
+          ) : (
+            <>
+              <Link to="/profile/rates/edit" className="text-sm font-medium text-slate-600 hover:text-blue-700 dark:text-[#8fb0cf]">Review rates</Link>
+              <button onClick={go} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{kycPending ? 'Request to go public' : 'Go public'}</button>
+            </>
+          )}
         </div>
       </div>
     );

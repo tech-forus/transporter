@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Paperclip } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 
 interface Props {
@@ -19,14 +19,20 @@ interface Props {
 
 const KINDS: [string, string][] = [['pod', 'POD (proof of delivery)'], ['lr', 'LR copy'], ['box_slip', 'Box slip'], ['freight_invoice', 'Freight invoice']];
 const msg = (e: any, fallback: string) => e?.response?.data?.message || fallback;
-const btn = 'rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50';
-const ghost = 'rounded-lg border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-transparent px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-white hover:bg-slate-50 disabled:opacity-50';
-const field = 'w-full px-3 py-1.5 text-sm border border-slate-200 dark:border-[#1d3f5c] rounded-lg bg-white dark:bg-[#0b1b2b]';
+// One solid button per stage (the next thing to do); everything else outlined. Same look as the shipper's send box.
+const btnBase = 'inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold disabled:opacity-50';
+const solid = `${btnBase} bg-purple-600 text-white shadow-sm hover:bg-purple-700`;
+const outline = `${btnBase} border border-purple-300 bg-white text-purple-700 hover:bg-purple-50 dark:bg-transparent dark:text-purple-200`;
+const btn = solid;
+const ghost = `${btnBase} border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-transparent text-slate-700 dark:text-white hover:bg-slate-50`;
+const field = 'w-full h-[38px] px-3 text-sm border border-slate-300 dark:border-[#1d3f5c] rounded-lg bg-white dark:bg-[#0b1b2b] focus:outline-none focus:ring-2 focus:ring-purple-300';
+const label = 'mb-1 block text-xs font-medium text-slate-600 dark:text-[#8fb0cf]';
 const sizeOf = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export default function BookingActions({ booking, onChanged, readOnly, initialKind, onDone }: Props) {
   const [lr, setLr] = useState(booking.lrNumber || '');
-  const [kind, setKind] = useState(initialKind || 'pod');
+  // The document this stage needs next: the LR copy until there is an AWB, then the POD.
+  const [kind, setKind] = useState(initialKind || (booking.lrNumber ? 'pod' : 'lr'));
   const [busy, setBusy] = useState(false);
   // A file is chosen first, then sent with the Upload button; once sent, "Done" closes the window or another file can follow.
   const [picked, setPicked] = useState<File | null>(null);
@@ -64,21 +70,20 @@ export default function BookingActions({ booking, onChanged, readOnly, initialKi
   };
 
   return (
-    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#1d3f5c] space-y-3" data-testid="booking-actions">
+    <div className="mt-4 space-y-4" data-testid="booking-actions">
       {!delivered && !closed && (
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1" htmlFor={`lr-${booking._id}`}>LR / AWB number</label>
-          <div className="flex gap-2">
-            <input id={`lr-${booking._id}`} className={field} value={lr} onChange={(e) => setLr(e.target.value)} maxLength={30} autoComplete="off" placeholder="e.g. 12345678901" />
-            <button type="button" className={btn} disabled={busy || lr.trim().length < 4} onClick={saveLr}>{booking.lrNumber ? 'Correct AWB' : 'Save AWB'}</button>
+          <label className={label} htmlFor={`lr-${booking._id}`}>LR / AWB number</label>
+          <div className="flex flex-wrap gap-2">
+            <input id={`lr-${booking._id}`} className={`${field} min-w-[200px] flex-1`} value={lr} onChange={(e) => setLr(e.target.value)} maxLength={30} autoComplete="off" placeholder="e.g. 12345678901" />
+            {/* Solid until an AWB exists; after that, correcting it is the exception and "Mark delivered" is the next step. */}
+            <button type="button" className={booking.lrNumber ? outline : solid} disabled={busy || lr.trim().length < 4} onClick={saveLr}>{booking.lrNumber ? 'Correct AWB' : 'Save AWB'}</button>
+            {booking.lrNumber && <button type="button" className={solid} disabled={busy} onClick={markDelivered}>Mark delivered</button>}
           </div>
         </div>
       )}
-      {booking.lrNumber && !delivered && !closed && (
-        <button type="button" className={btn} disabled={busy} onClick={markDelivered}>Mark delivered</button>
-      )}
       <div>
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">{delivered ? 'Upload POD' : 'Upload a document'}</p>
+        <p className={label}>{delivered ? 'Upload POD' : 'Upload a document'}</p>
         {uploaded ? (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
             <CheckCircle2 size={16} className="shrink-0" />
@@ -92,17 +97,24 @@ export default function BookingActions({ booking, onChanged, readOnly, initialKi
               <select aria-label="Document type" className={`${field} !w-auto`} value={kind} onChange={(e) => setKind(e.target.value)} disabled={closed}>
                 {KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               </select>
-              <input ref={input} aria-label="Choose file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv" disabled={busy || closed} className="text-xs"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) setPicked(f); }} />
+              {/* A real button instead of the browser's bare "Choose File / No file chosen". Solid only after delivery (POD is then
+                  the next step); before that the AWB row above carries the solid button. */}
+              {!picked && (
+                <label className={`${delivered ? solid : outline} ${busy || closed ? 'pointer-events-none opacity-50' : 'cursor-pointer'}`}>
+                  <Paperclip size={14} /> Choose file
+                  <input ref={input} aria-label="Choose file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv" disabled={busy || closed} className="sr-only"
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) setPicked(f); }} />
+                </label>
+              )}
               {picked && (
                 <>
-                  <span className="text-xs text-slate-600">{picked.name} · {sizeOf(picked.size)}</span>
+                  <span className="min-w-0 truncate text-sm font-medium text-slate-800 dark:text-white" title={picked.name}>{picked.name} <span className="font-normal text-slate-500">· {sizeOf(picked.size)}</span></span>
                   <button type="button" className={btn} disabled={busy} onClick={upload}>{busy ? 'Uploading…' : 'Upload'}</button>
                   <button type="button" className={ghost} disabled={busy} onClick={() => { setPicked(null); if (input.current) input.current.value = ''; }}>Clear</button>
                 </>
               )}
             </div>
-            <p className="mt-1 text-[11px] text-slate-400">PDF, photo or spreadsheet, up to 5 MB. Pick the file, then press Upload.</p>
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-[#8fb0cf]">PDF, photo or spreadsheet, up to 5 MB. Pick the file, then press Upload.</p>
           </>
         )}
       </div>

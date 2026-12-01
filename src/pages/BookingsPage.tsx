@@ -12,18 +12,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
-  RefreshCw, ChevronDown, Trash2, IndianRupee, Clock, Mail, Phone,
+  RefreshCw, ChevronDown, MoreHorizontal, Trash2, Mail, Phone,
   CheckCircle2, XCircle, ThumbsUp, Bell, Eye, X,
-  TrendingUp, ArrowRight, AlertTriangle, Paperclip, Download, Search, FileText,
+  ArrowRight, AlertTriangle, Download, Search, FileText,
+  Hourglass, Truck, PackageCheck, Layers, ScanLine,
 } from 'lucide-react';
 import { useRateSetup } from '../hooks/useRateSetup';
 import GoPublicCard, { PUBLIC_STATUS_REFRESH_EVENT, usePublicStatus } from '../components/GoPublicCard';
-import { IS_WEB } from '../config/host';
-
-// Website only. GST returns registered names in ALL CAPS ("SHIPSHOPY PRIVATE LIMITED"); show them in title case for reading.
-// Short tokens (TCI, DHL, PVT, LTD, CO.) stay as typed so acronyms survive. Names with any lowercase are left alone.
-const displayCompanyName = (name: string) =>
-  !IS_WEB || /[a-z]/.test(name) ? name : name.replace(/\S+/g, (w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()));
 import CopyableAddress from '../components/CopyableAddress';
 import { useAuth } from '../hooks/useAuth';
 import BookingActions from '../components/BookingActions';
@@ -85,18 +80,26 @@ interface Booking {
   customerContactEmail?: string;
   transporterAckStatus: 'pending' | 'acknowledged' | 'confirmed' | 'declined';
   transporterDeclineReason?: string;
+  ackDueAt?: string; // the 24 h to accept or decline (backend services/bookingFlow.js); after it the booking closes
+  ackExpired?: boolean; // closed because nobody answered within 24 h
   // WhatsApp team relay: who tapped Accept on WhatsApp, the shipment after acceptance, and files shared on WhatsApp.
   transporterAckBy?: string;
   shipmentStatus?: 'picked_up' | 'delivered' | 'completed' | 'cancelled';
   lrNumber?: string;
   podAt?: string;
   podIssue?: { text?: string; at?: string };
+  deliveryRating?: { score?: number; comment?: string };
+  whatsappRating?: { score?: number };
   invoiceNo?: string;
   ewayBillNo?: string;
+  ewayBillValidUntil?: string; // YYYY-MM-DD, printed on the e-way bill
+  paymentTerms?: 'paid' | 'to_pay' | 'tbb'; // who pays the freight (from Book Now)
   sharedFiles?: { fileId?: string; size?: number; expired?: boolean; filename: string; fromSide: 'shipper' | 'transporter'; status: string; kind?: 'lr' | 'box_slip' | 'pod' | 'freight_invoice' | 'packing_list' | 'invoice' | 'eway_bill'; at: string }[];
   createdAt: string;
 }
 
+// Same labels as the server (utils/invoiceNumbers.js PAYMENT_TERMS).
+const PAYMENT_TERMS: Record<NonNullable<Booking['paymentTerms']>, string> = { paid: 'Paid (shipper pays)', to_pay: 'To pay (consignee pays on delivery)', tbb: 'To be billed (on credit)' };
 const SHIPMENT_LABEL: Record<NonNullable<Booking['shipmentStatus']>, string> = {
   picked_up: 'LR issued', delivered: 'Delivered', completed: 'Completed', cancelled: 'Cancelled by shipper',
 };
@@ -143,6 +146,25 @@ const saveFile = async (bookingId: string, fileId: string, filename: string) => 
   }
 };
 
+// One PDF for the given bookings (server: POST /api/bookings/transporter/:id/summary-pdf): a summary page each, plus a register
+// page when there are several. FreightCompare-branded, the same layout for every account.
+const downloadBookingsPdf = async (transporterId: string, ids: string[]): Promise<boolean> => {
+  try {
+    const res = await axios.post(`${API_BASE_URL}/api/bookings/transporter/${transporterId}/summary-pdf`, { ids }, { responseType: 'blob', timeout: 120000 });
+    const name = /filename="([^"]+)"/.exec(String(res.headers['content-disposition'] || ''))?.[1] || 'FreightCompare-bookings.pdf';
+    const url = URL.createObjectURL(res.data as Blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return true;
+  } catch (e: any) {
+    // The error body is a blob here (responseType), so read its JSON message.
+    const text = await (e?.response?.data as Blob | undefined)?.text?.().catch(() => '');
+    toast.error((text && (() => { try { return JSON.parse(text).message; } catch { return ''; } })()) || 'Could not make the PDF. Please try again.');
+    return false;
+  }
+};
+
 const FILE_KIND: Record<string, string> = { lr: 'LR', box_slip: 'Box slip', pod: 'POD', freight_invoice: 'Freight invoice', packing_list: 'Packing list', invoice: 'Goods invoice', eway_bill: 'E-way bill' };
 const fmtPhone = (p?: string) => (p && p.length === 12 ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : p || '');
 
@@ -164,54 +186,55 @@ const WhatsAppIcon = ({ size = 14, className = '' }: { size?: number; className?
   </svg>
 );
 
-// Live "time to pickup" — ticks every minute (pickup windows are hours/days
-// out, unlike the bidding page's second-level countdown, so this is cheap).
-// Same color-tiering idea as AvailableBidsSection's bid countdown.
-function usePickupCountdown(pickupDate?: string, pickupTime?: string) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(id);
-  }, []);
-
-  if (!pickupDate) return null;
-  const target = new Date(`${pickupDate}T${pickupTime || '00:00'}`).getTime();
-  if (!Number.isFinite(target)) return null;
-
-  const diffMs = target - now;
-  const past = diffMs <= 0;
-  const totalMin = Math.round(Math.abs(diffMs) / 60000);
-  const days = Math.floor(totalMin / 1440);
-  const hours = Math.floor((totalMin % 1440) / 60);
-  const mins = totalMin % 60;
-
-  let label: string;
-  if (days > 0) label = `${days}d ${hours}h`;
-  else if (hours > 0) label = `${hours}h ${mins}m`;
-  else label = `${mins}m`;
-
-  const tier: 'urgent' | 'soon' | 'safe' | 'past' = past
-    ? 'past'
-    : totalMin <= 180
-      ? 'urgent'
-      : totalMin <= 1440
-        ? 'soon'
-        : 'safe';
-
-  return { label: past ? `${label} ago` : `in ${label}`, tier };
-}
-
-// Always red — pickup urgency is the one thing on this card that should
-// grab the eye immediately, top-right, regardless of tier.
-function PickupBadge({ pickupDate, pickupTime }: { pickupDate?: string; pickupTime?: string }) {
-  const countdown = usePickupCountdown(pickupDate, pickupTime);
-  if (!countdown) return null;
-  return (
-    <span className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/20 dark:text-red-300">
-      <Clock size={12} aria-hidden="true" /> Pickup {countdown.label}
-    </span>
-  );
-}
+// The pickup deadline; with no time given, the end of that day (not 00:00, which made "today, any time" look late all day).
+const pickupMs = (b: { pickupDate?: string; pickupTime?: string }) =>
+  b.pickupDate ? new Date(`${b.pickupDate}T${b.pickupTime || '23:59'}`).getTime() : NaN;
+// Pickup urgency, per booking, only while it still waits on the transporter (reply or AWB): fixed steps, not a gradient.
+// <= 3h amber, <= 2h orange, <= 1h red, past = late, > 24h late = stale (grey: red that never clears stops meaning anything).
+// No pickup time given: the deadline is the end of that day, and today shows a neutral "time not given" (was read as 00:00 = late).
+// Refreshed by the 20s poll (each poll re-renders), so no timer of its own.
+type Urgency = { level: 'soon' | 'near' | 'now' | 'late' | 'stale' | 'notime'; pill: string };
+const fmtSpan = (mins: number) => {
+  if (mins < 60) return `${mins}m`;
+  if (mins < 1440) return `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`;
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60);
+  return `${d}d${h ? ` ${h}h` : ''}`;
+};
+const urgencyOf = (b: Booking, stage: Stage): Urgency | null => {
+  if (stage !== 'pendingAccept' && stage !== 'awaitingLr') return null;
+  const noTime = !b.pickupTime;
+  const t = pickupMs(b);
+  if (!Number.isFinite(t)) return null;
+  const mins = Math.round((t - Date.now()) / 60000);
+  if (mins < -1440) return { level: 'stale', pill: `Stale · ${fmtSpan(-mins)} late` };
+  if (mins <= 0) return { level: 'late', pill: `${stage === 'pendingAccept' ? 'Reply overdue' : 'Pickup missed'} · ${fmtSpan(-mins)}` };
+  if (noTime) return new Date(t).toDateString() === new Date().toDateString() ? { level: 'notime', pill: 'Today, time not given' } : null;
+  if (mins <= 60) return { level: 'now', pill: `Pickup in ${fmtSpan(mins)}` };
+  if (mins <= 120) return { level: 'near', pill: `Pickup in ${fmtSpan(mins)}` };
+  if (mins <= 180) return { level: 'soon', pill: `Pickup in ${fmtSpan(mins)}` };
+  return null;
+};
+// Removable from the transporter's list (server only hides it: hiddenByTransporter, the booking stays on record): declined /
+// cancelled, or still waiting on a reply / AWB more than 3 days after its pickup. Live or delivered ones are billing / MIS records.
+const STALE_REMOVE_MS = 3 * 24 * 60 * 60 * 1000;
+const canRemove = (b: Booking) => {
+  const s = stageOf(b);
+  return s === 'closed' || ((s === 'pendingAccept' || s === 'awaitingLr') && Date.now() - pickupMs(b) > STALE_REMOVE_MS);
+};
+// Fixed hex colours on purpose: the website theme recolours amber / yellow / orange-500 classes to its accent (index.css), which
+// turned the 3h step purple. Arbitrary values are not remapped.
+// Two signals per row (left edge + pill), no row tint: four tinted rows read as one red block and stop meaning anything.
+// Only "within the hour" is a solid pill: it is the one a reply can still save.
+const URGENCY_LOOK: Record<Urgency['level'], { edge: string; pill: string }> = {
+  soon: { edge: 'shadow-[inset_4px_0_0_#f59e0b]', pill: 'bg-[#fef3c7] text-[#92400e] ring-1 ring-[#f59e0b]' },
+  near: { edge: 'shadow-[inset_4px_0_0_#f97316]', pill: 'bg-[#ffedd5] text-[#9a3412] ring-1 ring-[#f97316]' },
+  now: { edge: 'shadow-[inset_4px_0_0_#dc2626]', pill: 'bg-[#dc2626] text-white' },
+  late: { edge: 'shadow-[inset_4px_0_0_#b91c1c]', pill: 'bg-[#fee2e2] text-[#991b1b] ring-1 ring-[#fca5a5] dark:bg-[rgba(220,38,38,0.18)] dark:text-[#fca5a5]' },
+  stale: { edge: 'shadow-[inset_4px_0_0_#94a3b8]', pill: 'bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-300' },
+  notime: { edge: '', pill: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300' },
+};
+// Sort rank for "Most urgent first": within the hour, 2h, 3h, then overdue, then other upcoming, then stale, then no date.
+const URGENCY_RANK: Record<Urgency['level'] | 'later' | 'none', number> = { now: 0, near: 1, soon: 2, late: 3, notime: 4, later: 4, stale: 5, none: 6 };
 
 // A read-only field that visibly looks like a disabled form input — filled
 // in with what the shipper actually typed when present, or a greyed-out
@@ -247,58 +270,116 @@ const KIND_TONE: Record<string, string> = {
 const fileSize = (n?: number) => (n ? (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`) : '');
 
 // Everything on this booking from either side (and anything shared on WhatsApp), as a table: open or download each file.
-const BookingFilesModal = ({ booking, onClose, onChanged, readOnly, initialKind }: { booking: Booking; onClose: () => void; onChanged: () => void; readOnly?: boolean; initialKind?: string }) => {
-  const files = booking.sharedFiles || [];
-  const th = 'border-b border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-white/5 px-3 py-2 text-left text-[10px] font-black uppercase tracking-wider text-slate-500 whitespace-nowrap';
-  const td = 'border-b border-slate-100 dark:border-[#1d3f5c] px-3 py-2.5 align-middle text-xs text-slate-700 dark:text-[#c9dbec]';
-  const neutral = 'inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-transparent px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-white hover:bg-slate-50 dark:hover:bg-white/5';
+const BookingFilesModal = ({ booking, onClose, onChanged, readOnly, initialKind, onDetails, onRemove, onDownload, downloading }: { booking: Booking; onClose: () => void; onChanged: () => void; readOnly?: boolean; initialKind?: string; onDetails: () => void; onRemove?: () => void; onDownload: () => void; downloading?: boolean }) => {
+  const c = booking.customerID;
+  const person = [c?.firstName, c?.lastName].filter(Boolean).join(' ');
+  const phone = String(c?.phone ?? '').replace(/\D/g, '');
+  // Contact only while the booking is live (same rule the table used): no reaching out over a declined / cancelled one.
+  const showContact = !(booking.shipmentStatus === 'cancelled' || booking.transporterAckStatus === 'declined');
+  // One button look for every header action (booking side and shipper side), so the two columns mirror each other.
+  const hdrBtn = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-purple-300 hover:bg-purple-50 hover:text-purple-700 disabled:opacity-60 dark:border-[#1d3f5c] dark:bg-transparent dark:text-white dark:hover:bg-white/5';
+  const hdrLabel = 'text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-[#8fb0cf]';
+  // A shipper document sent AGAIN (same kind and file name) replaces the earlier copy; different files of one kind (two invoices on
+  // one shipment) are all listed. Same rule as the server's file list (bookingFilesController). Older copies stay stored.
+  const all = booking.sharedFiles || [];
+  const REPLACEABLE = ['invoice', 'eway_bill', 'packing_list'];
+  const files = all.filter((f, i) => !(f.fromSide === 'shipper' && f.kind && REPLACEABLE.includes(f.kind)
+    && all.some((g, j) => j !== i && g.fromSide === 'shipper' && g.kind === f.kind && g.filename === f.filename && new Date(g.at).getTime() > new Date(f.at).getTime())));
+  // Same "can act" rule as BookingActions: when it shows nothing, the pop-up is one column (no empty right side).
+  const canAct = !readOnly && ['pending', 'acknowledged', 'confirmed'].includes(booking.transporterAckStatus) && !['cancelled', 'completed'].includes(booking.shipmentStatus || '') && !booking.podAt;
+  const twoCols = canAct && files.length > 0;
+  const iconBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-transparent text-slate-600 dark:text-white hover:bg-purple-50 hover:text-purple-700';
   return createPortal(
     <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-[#0d2438] w-[94vw] max-w-5xl rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="bg-slate-900 px-5 py-4 text-white relative rounded-t-2xl">
-          <button onClick={onClose} aria-label="Close" className="absolute top-3.5 right-4 text-slate-400 hover:text-white"><X size={20} /></button>
-          <h3 className="text-base font-bold">Files for booking {booking.bookingCode}</h3>
-          <p className="text-slate-400 text-xs mt-0.5">Documents from both sides. Open a file to read it, or download it.</p>
-        </div>
-        {/* Save the LR / AWB number, or send the LR copy, box slip, POD: the shipper is told on every channel. */}
-        <div className="px-5 pt-1"><BookingActions booking={booking} onChanged={onChanged} onDone={onClose} readOnly={readOnly} initialKind={initialKind} /></div>
-        <div className="p-4">
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#1d3f5c]">
-            {/* Fixed column widths: the file name gets the room, and Open / Download / Delete sit in the same place on every row. */}
-            <table className="w-full table-fixed border-collapse">
-              <colgroup><col /><col className="w-[120px]" /><col className="w-[90px]" /><col className="w-[140px]" /><col className="w-[70px]" /><col className="w-[260px]" /></colgroup>
-              <thead>
-                <tr><th className={th}>File</th><th className={th}>Type</th><th className={th}>From</th><th className={th}>Date</th><th className={th}>Size</th><th className={`${th} text-right`}>Actions</th></tr>
-              </thead>
-              <tbody>
-                {files.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-sm text-slate-500 dark:text-[#8fb0cf]">No files were uploaded for this booking.</td></tr>}
-                {files.map((f, i) => (
-                  <tr key={i} className="hover:bg-slate-50/60 dark:hover:bg-white/[0.03]">
-                    <td className={td}><span className="flex items-center gap-2"><Paperclip size={13} className="shrink-0 text-slate-400" /><span className="min-w-0 break-words font-semibold text-slate-900 dark:text-white" title={f.filename}>{f.filename}</span></span></td>
-                    <td className={`${td} whitespace-nowrap`}>
-                      {f.kind ? <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${KIND_TONE[f.kind] || 'bg-slate-50 text-slate-600 border-slate-200'}`}>{FILE_KIND[f.kind] || f.kind}</span> : <span className="text-slate-300">—</span>}
-                    </td>
-                    <td className={`${td} whitespace-nowrap`}>{f.fromSide === 'shipper' ? 'Shipper' : 'Your team'}</td>
-                    <td className={`${td} whitespace-nowrap tabular-nums`}>{new Date(f.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
-                    <td className={`${td} whitespace-nowrap tabular-nums text-slate-500`}>{fileSize(f.size) || '—'}</td>
-                    <td className={`${td} text-right`}>
-                      {f.fileId ? (
-                        <div className="grid grid-cols-[1fr_1fr_32px] items-center gap-1.5">
-                          <button type="button" onClick={() => openFile(booking._id, f.fileId!, f.filename)} className={`${neutral} justify-center`}><Eye size={13} /> Open</button>
-                          <button type="button" onClick={() => saveFile(booking._id, f.fileId!, f.filename)} className={`${neutral} justify-center`}><Download size={13} /> Download</button>
-                          {f.fromSide === 'transporter' && !readOnly && booking.shipmentStatus !== 'completed' ? (
-                            <button type="button" aria-label={`Delete ${f.filename}`} title="Delete this file" onClick={() => deleteFile(booking._id, f.fileId!, f.filename, onChanged)} className="inline-flex h-[26px] items-center justify-center rounded-md border border-red-200 text-red-600 hover:bg-red-50"><Trash2 size={13} /></button>
-                          ) : <span />}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400">{f.expired ? 'Deleted after 12 months' : 'Only in WhatsApp'}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div className={`bg-white dark:bg-[#0d2438] w-[94vw] ${twoCols ? 'max-w-6xl' : 'max-w-2xl'} rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto`} onClick={(e) => e.stopPropagation()}>
+        {/* Header: two mirrored columns, each label / title / one line / one row of same-look buttons. Left = the booking and what
+            to do with it, right = the shipper and how to reach them. Close sits alone in the corner. */}
+        <div className="relative rounded-t-2xl border-b border-slate-200 bg-purple-50 px-5 py-4 pr-14 dark:border-[#1d3f5c] dark:bg-purple-900/20">
+          <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white"><X size={20} /></button>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-0">
+            <div className="min-w-0 space-y-1 sm:pr-5">
+              <p className={hdrLabel}>Booking</p>
+              <h3 className="truncate text-lg font-bold text-slate-900 dark:text-white">{booking.bookingCode}</h3>
+              <p className="truncate text-sm text-slate-600 dark:text-[#8fb0cf]">
+                {booking.pickupPincode} → {booking.dropPincode} · {booking.totalBoxes} box{booking.totalBoxes === 1 ? '' : 'es'} · {booking.totalChargeableWeight} kg
+              </p>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button type="button" onClick={onDetails} className={hdrBtn}><FileText size={14} /> Details</button>
+                <button type="button" onClick={onDownload} disabled={downloading} className={hdrBtn}><Download size={14} /> {downloading ? 'Making PDF…' : 'PDF'}</button>
+                {onRemove && <button type="button" onClick={onRemove} className={`${hdrBtn} !border-red-200 !text-red-600 hover:!bg-red-50`}><Trash2 size={14} /> Remove</button>}
+              </div>
+            </div>
+            <div className="min-w-0 space-y-1 sm:border-l sm:border-slate-200 sm:pl-5 dark:sm:border-[#1d3f5c]">
+              <p className={hdrLabel}>Shipper</p>
+              <h3 className="truncate text-lg font-bold text-slate-900 dark:text-white" title={c?.companyName || person}>{c?.companyName || person || 'Shipper'}</h3>
+              <p className="truncate text-sm text-slate-600 dark:text-[#8fb0cf]">
+                {[person && person !== c?.companyName ? person : '', phone].filter(Boolean).join(' · ') || '—'}
+              </p>
+              {showContact && (phone || c?.email) && (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {phone && <a href={`tel:${phone}`} className={hdrBtn}><Phone size={14} /> Call</a>}
+                  {phone && <a href={`https://wa.me/91${phone}`} target="_blank" rel="noopener noreferrer" className={hdrBtn}><WhatsAppIcon size={14} className="text-emerald-600" /> WhatsApp</a>}
+                  {c?.email && <a href={`mailto:${c.email}`} title={c.email} className={hdrBtn}><Mail size={14} /> E-mail</a>}
+                </div>
+              )}
+            </div>
           </div>
+        </div>
+        {/* Two columns (as on the shipper's booking pop-up): the documents on the left, what to do next on the right. One column when
+            either side would be empty. */}
+        <div className={`grid grid-cols-1 items-start gap-4 p-5 ${twoCols ? 'lg:grid-cols-[3fr_2fr]' : ''}`}>
+          {(files.length > 0 || !canAct) && (
+            <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-[#1d3f5c]">
+              <p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:border-[#1d3f5c] dark:bg-white/5 dark:text-[#8fb0cf]">Documents</p>
+              {files.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500 dark:text-[#8fb0cf]">No files were uploaded for this booking.</p>}
+              {/* A table like the shipper's Documents: Type | Document (name, then who / when / size on one quiet line) | actions. */}
+              {files.length > 0 && (
+                <table className="w-full table-fixed border-collapse text-sm">
+                  <colgroup><col className="w-[150px]" /><col /><col className="w-[124px]" /></colgroup>
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-[#1d3f5c]">
+                      {['Type', 'Document', ''].map((h, k) => <th key={k} className="px-4 py-2 text-left text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8fb0cf]">{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#1d3f5c]">
+                    {files.map((f, i) => (
+                      <tr key={i} className="hover:bg-slate-50/60 dark:hover:bg-white/[0.03]">
+                        <td className="px-4 py-3 align-middle">
+                          {f.kind ? <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${KIND_TONE[f.kind] || 'bg-slate-50 text-slate-600 border-slate-200'}`}>{FILE_KIND[f.kind] || f.kind}</span> : <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <p className="truncate font-semibold text-slate-900 dark:text-white" title={f.filename}>{f.filename}</p>
+                          <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-[#8fb0cf]">
+                            {f.fromSide === 'shipper' ? 'Shipper' : 'Your team'} · {new Date(f.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{fileSize(f.size) ? ` · ${fileSize(f.size)}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          {f.fileId ? (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button type="button" onClick={() => openFile(booking._id, f.fileId!, f.filename)} title="Open" aria-label={`Open ${f.filename}`} className={iconBtn}><Eye size={15} /></button>
+                              <button type="button" onClick={() => saveFile(booking._id, f.fileId!, f.filename)} title="Download" aria-label={`Download ${f.filename}`} className={iconBtn}><Download size={15} /></button>
+                              {f.fromSide === 'transporter' && !readOnly && booking.shipmentStatus !== 'completed' && (
+                                <button type="button" aria-label={`Delete ${f.filename}`} title="Delete this file" onClick={() => deleteFile(booking._id, f.fileId!, f.filename, onChanged)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"><Trash2 size={15} /></button>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="block text-right text-xs text-slate-400">{f.expired ? 'Deleted after 12 months' : 'Only in WhatsApp'}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+          {/* Save the LR / AWB number, or send the LR copy, box slip, POD: the shipper is told on every channel. */}
+          {canAct && (
+            <div className="rounded-xl border border-purple-200 bg-white p-4 shadow-sm dark:border-[#1d3f5c] dark:bg-transparent">
+              <p className="text-base font-semibold text-slate-900 dark:text-white">Next step</p>
+              <BookingActions booking={booking} onChanged={onChanged} onDone={onClose} readOnly={readOnly} initialKind={initialKind} />
+            </div>
+          )}
         </div>
       </div>
     </div>,
@@ -334,12 +415,13 @@ const BookingDetailModal = ({ booking, onClose, onChanged, readOnly, pin }: { bo
         style={pin?.height ? { maxHeight: '100%' } : undefined}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-slate-900 px-6 py-4 text-white relative rounded-t-2xl">
-          <button onClick={onClose} className="absolute top-3.5 right-4 text-slate-400 dark:text-[#6f93b8] hover:text-white transition-colors">
+        {/* Same light purple header as the Files pop-up and the shipper's booking pop-up. */}
+        <div className="relative rounded-t-2xl border-b border-slate-200 bg-purple-50 px-6 py-4 dark:border-[#1d3f5c] dark:bg-purple-900/20">
+          <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white transition-colors">
             <X size={20} />
           </button>
-          <h3 className="text-lg font-bold">Booking {booking.bookingCode}</h3>
-          <p className="text-slate-400 dark:text-[#6f93b8] text-xs mt-0.5">Exactly what {shipperName} submitted.</p>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">{booking.bookingCode}</h3>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-[#8fb0cf]">Exactly what {shipperName} submitted.</p>
         </div>
 
         <div className="p-6 grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
@@ -358,9 +440,12 @@ const BookingDetailModal = ({ booking, onClose, onChanged, readOnly, pin }: { bo
               <CopyableAddress label="Drop Address" value={booking.dropAddress} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <DetailField label="Invoice Value (₹)" value={booking.invoiceValue > 0 ? booking.invoiceValue.toLocaleString('en-IN') : null} />
+              {/* Pairs, left | right: invoice no | value, e-way bill no | valid until, who pays | freight. */}
               <DetailField label="Invoice No" value={booking.invoiceNo || null} />
+              <DetailField label="Invoice Value (₹)" value={booking.invoiceValue > 0 ? booking.invoiceValue.toLocaleString('en-IN') : null} />
               <DetailField label="E-way Bill No" value={booking.ewayBillNo || null} />
+              <DetailField label="E-way Bill Valid Until" value={booking.ewayBillValidUntil ? new Date(`${booking.ewayBillValidUntil}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null} />
+              <DetailField label="Freight Payment" value={booking.paymentTerms ? PAYMENT_TERMS[booking.paymentTerms] : null} />
               <DetailField label="Freight Charge (₹)" value={booking.freightCharge > 0 ? booking.freightCharge.toLocaleString('en-IN') : null} />
             </div>
             {booking.transporterAckStatus === 'declined' && (
@@ -468,15 +553,17 @@ const DeclineReasonModal = ({
   onSkip,
   onClose,
   pin,
+  count = 1,
 }: {
   onPick: (reason: string) => void;
   onSkip: () => void;
   onClose: () => void;
   pin?: React.CSSProperties;
+  count?: number;
 }) => createPortal(
   <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" style={pin} onClick={onClose}>
     <div className="bg-white dark:bg-[#0d2438] w-full max-w-sm rounded-2xl shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
-      <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">Why decline this booking?</h3>
+      <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">{count > 1 ? `Why decline these ${count} bookings?` : 'Why decline this booking?'}</h3>
       <p className="text-xs text-slate-500 dark:text-[#8fb0cf] mb-4">Optional, but it helps the shipper understand what happened.</p>
       <div className="space-y-2">
         {DECLINE_REASONS.map((reason) => (
@@ -503,7 +590,8 @@ const DeclineReasonModal = ({
 // "Actions" dropdown for a table row. Opens on hover (and on click, for touch). Rendered in a portal with fixed
 // coordinates so the table's horizontal-scroll wrapper cannot clip it.
 type MenuItem = { label: string; icon: React.ReactNode; onClick: () => void; tone?: 'primary' | 'danger'; disabled?: boolean };
-const ActionsMenu = ({ items }: { items: MenuItem[] }) => {
+// `iconOnly`: a narrow "⋯" trigger, for rows where the main actions are already buttons beside it.
+const ActionsMenu = ({ items, iconOnly = false }: { items: MenuItem[]; iconOnly?: boolean }) => {
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -540,7 +628,7 @@ const ActionsMenu = ({ items }: { items: MenuItem[] }) => {
         onClick={() => (pos ? setPos(null) : open())}
         className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1d3f5c] dark:bg-transparent dark:text-white dark:hover:bg-white/5 whitespace-nowrap"
       >
-        Actions <ChevronDown size={12} className={`transition-transform ${pos ? 'rotate-180' : ''}`} />
+        {iconOnly ? <MoreHorizontal size={14} aria-label="More actions" /> : <>Actions <ChevronDown size={12} className={`transition-transform ${pos ? 'rotate-180' : ''}`} /></>}
       </button>
       {pos && createPortal(
         <div
@@ -589,14 +677,20 @@ const STAGE_TABS: { key: Stage; label: string; action: boolean; hint: string }[]
   { key: 'closed', label: 'Declined / cancelled', action: false, hint: 'Declined by the courier or cancelled by the shipper.' },
 ];
 
+// KPI cards: one neutral look for every stage (no colour per stage); the chosen card is the only purple one, and the count is
+// amber only where bookings wait on you. Hex amber on purpose (the website theme remaps amber classes, see URGENCY_LOOK).
+const KPI_ICON: Record<Stage | 'all', typeof Hourglass> = {
+  pendingAccept: Hourglass, awaitingLr: ScanLine, inTransit: Truck, awaitingPod: PackageCheck, done: CheckCircle2, closed: XCircle, all: Layers,
+};
+
 // One status per booking: the latest thing that happened (not the reply status and the shipment status side by side).
 const STATUS_LABEL: Record<Stage, (b: Booking) => string> = {
   pendingAccept: (b) => (b.transporterAckStatus === 'acknowledged' ? 'Acknowledged' : 'Awaiting reply'),
   awaitingLr: () => 'Confirmed',
   inTransit: () => 'In transit',
   awaitingPod: () => 'Delivered · POD pending',
-  done: () => 'Delivered · POD received',
-  closed: (b) => (b.shipmentStatus === 'cancelled' ? 'Cancelled by shipper' : 'Declined'),
+  done: () => 'Delivered · POD ✓',
+  closed: (b) => (b.shipmentStatus === 'cancelled' ? 'Cancelled by shipper' : b.ackExpired ? 'Closed · no reply in 24 h' : 'Declined'),
 };
 const STATUS_TONE: Record<Stage, string> = {
   pendingAccept: 'bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200',
@@ -607,8 +701,22 @@ const STATUS_TONE: Record<Stage, string> = {
   closed: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300',
 };
 
-// One date format on this page: "25 Nov 2026", time as "4:58 PM".
-const fmtDay = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+// customers.phone comes back as a number: digits only, for display and tel: links.
+const digitsOnly = (p?: string | number) => String(p ?? '').replace(/\D/g, '');
+// Time as "4:58 PM".
+// Pickup day relative to today: "Today", "Tomorrow", "Yesterday", else "29 Nov" (year only when it is not this year).
+// A bare YYYY-MM-DD is read as a local date (new Date('2026-11-30') is UTC midnight, a different day west of UTC).
+const fmtPickupDay = (raw: string) => {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00`) : new Date(raw);
+  if (!Number.isFinite(d.getTime())) return raw;
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((day.getTime() - today.getTime()) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+};
 const fmtClock = (hhmm?: string) => {
   const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || '');
   if (!m) return hhmm || '';
@@ -648,7 +756,19 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   const openFiles = (id: string, kind?: string) => { setFilesKind(kind); setFilesId(id); };
   const filesBooking = bookings.find((x) => x._id === filesId) || null; // from the live list, so a file just sent shows at once
   const readOnlyLogin = !!user?.isLine && user?.role !== 'employee';
-  const [decliningBooking, setDecliningBooking] = useState<Booking | null>(null);
+  // One booking (row Decline) or several (bulk Decline): one reason applies to all of them.
+  const [declining, setDeclining] = useState<Booking[] | null>(null);
+  // Bookings ticked for one combined PDF (checkbox column). Ids, so a refresh of the list keeps the selection.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const toggleSelected = (ids: string[], on: boolean) => setSelected((cur) => { const next = new Set(cur); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
+  const downloadPdf = async (ids: string[]) => {
+    if (!user?._id || !ids.length || pdfBusy) return;
+    setPdfBusy(true);
+    const ok = await downloadBookingsPdf(user._id, ids);
+    setPdfBusy(false);
+    if (ok && ids.length > 1) setSelected(new Set());
+  };
 
   // Tracks booking ids already seen this page session — anything that shows
   // up in a LATER poll and wasn't here on the first load gets a toast. Ref,
@@ -700,8 +820,15 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
     if (!isAuthenticated) return;
     fetchBookings();
     const id = setInterval(() => fetchBookings(true), POLL_INTERVAL_MS);
-    return () => clearInterval(id);
-  }, [isAuthenticated, fetchBookings]);
+    // Browsers slow timers in a background tab, so coming back to the tab fetches at once (replaces the manual Refresh button).
+    const onShow = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetchBookings(true);
+      if (!linesMode) window.dispatchEvent(new Event(PUBLIC_STATUS_REFRESH_EVENT));
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onShow); };
+  }, [isAuthenticated, fetchBookings, linesMode]);
 
   // Business and owner-operator alike: no rates yet → every "rates" entry point goes to first-time setup.
   const { needsSetup, isAggregator, setupPath } = useRateSetup();
@@ -712,13 +839,13 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   // (e.g. a modal opening), so it stays sized for the plain list and the
   // modal renders partly off the visible page instead of centered in view
   // — same fix every other page here already has.
-  useReportIframeHeight([bookings.length, viewingBooking, filesBooking, decliningBooking, loading, error, needsSetup]);
+  useReportIframeHeight([bookings.length, viewingBooking, filesBooking, declining, loading, error, needsSetup]);
 
   // Without this, the two modals below — centered via `fixed inset-0` — center
   // themselves against this iframe's full auto-grown content height instead of
   // the physically visible screen, which is what made "View Details" open a
   // popup the user had to scroll far down to actually see.
-  const modalPin = useModalIframePin(!!viewingBooking || !!filesBooking || !!decliningBooking);
+  const modalPin = useModalIframePin(!!viewingBooking || !!filesBooking || !!declining);
 
   const setAckStatus = async (bookingId: string, status: 'acknowledged' | 'confirmed' | 'declined', reason?: string) => {
     if (!user?._id) return;
@@ -751,23 +878,47 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
 
   // "Delete for me": gone from this list only (the shipper still has it).
   const removeForMe = async (b: Booking) => {
-    if (!window.confirm(`Remove booking ${b.bookingCode} from your list? This only removes it for you; the shipper still sees it.`)) return;
+    if (!window.confirm(`Remove booking ${b.bookingCode} from your list? It stays in FreightCompare's records, and the shipper still sees it.`)) return;
     try {
       await axios.delete(`${API_BASE_URL}/api/bookings/${b._id}/portal`);
       setBookings((prev) => prev.filter((x) => x._id !== b._id));
     } catch { toast.error('Could not remove it right now — please try again.'); }
   };
 
-  const handleDeclineClick = (booking: Booking) => setDecliningBooking(booking);
-  const confirmDecline = (reason?: string) => {
-    if (!decliningBooking) return;
-    setAckStatus(decliningBooking._id, 'declined', reason);
-    setDecliningBooking(null);
+  const handleDeclineClick = (booking: Booking) => setDeclining([booking]);
+  // One at a time: each goes through the same /ack call (and its "a teammate already answered" 409 check) as a single click.
+  const confirmDecline = async (reason?: string) => {
+    if (!declining) return;
+    const list = declining;
+    setDeclining(null);
+    for (const b of list) await setAckStatus(b._id, 'declined', reason);
+    if (list.length > 1) setSelected(new Set());
+  };
+  // Bulk reply from the selection bar: only ticked bookings still waiting on a reply.
+  const awaitingReply = (b: Booking) => stageOf(b) === 'pendingAccept';
+  const confirmMany = async (list: Booking[]) => {
+    if (!window.confirm(`Confirm ${list.length} booking${list.length === 1 ? '' : 's'}? Each shipper is told you accepted.`)) return;
+    for (const b of list) await setAckStatus(b._id, 'confirmed');
+    setSelected(new Set());
   };
 
   // Order picker next to the search box, same as the shipper's Bookings page.
-  const [sort, setSort] = useState<'latest' | 'oldest'>('latest');
+  // 'pickup' (default, "Most urgent first"): on Needs reply / Needs AWB, by the same urgency the Status pill shows (URGENCY_RANK):
+  // pickups within 1h / 2h / 3h, then overdue (most recently late first: still savable), then later pickups (soonest first), then
+  // stale, then no date. Other tabs have no pickup deadline and fall back to newest first.
+  const [sort, setSort] = useState<'pickup' | 'latest' | 'oldest'>('pickup');
   const byCreatedDesc = (a: Booking, b: Booking) => (new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) * (sort === 'oldest' ? -1 : 1);
+  const byPickupDue = (a: Booking, b: Booking) => {
+    const rank = (x: Booking) => {
+      const t = pickupMs(x);
+      return Number.isFinite(t) ? URGENCY_RANK[urgencyOf(x, stageOf(x))?.level ?? 'later'] : URGENCY_RANK.none;
+    };
+    const ra = rank(a), rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    if (ra === URGENCY_RANK.none) return byCreatedDesc(a, b);
+    const ta = pickupMs(a), tb = pickupMs(b);
+    return ra === URGENCY_RANK.late || ra === URGENCY_RANK.stale ? tb - ta : ta - tb;
+  };
   // One tab per stage (what each booking needs next), opening on the first stage that has something to do. An accepted booking
   // stays visible (Needs AWB / In transit / Needs POD) instead of vanishing into a "History" tab.
   const [stageTab, setStageTab] = useState<Stage | 'all' | null>(null);
@@ -794,7 +945,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   const byStage = useMemo(() => {
     const m: Record<string, Booking[]> = {};
     for (const b of filtered) (m[stageOf(b)] ||= []).push(b);
-    for (const k of Object.keys(m)) m[k].sort(byCreatedDesc);
+    for (const k of Object.keys(m)) m[k].sort(sort === 'pickup' && (k === 'pendingAccept' || k === 'awaitingLr') ? byPickupDue : byCreatedDesc);
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered, sort]);
@@ -823,16 +974,6 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
     [bookings]
   );
 
-  // All-time, this transporter's own numbers only — a factual "here's what
-  // FreightCompare has brought you" line, not a platform-wide vanity metric.
-  const stats = useMemo(() => {
-    const totalOrders = bookings.length;
-    const totalValue = bookings.reduce((sum, b) => sum + (b.freightCharge || b.invoiceValue || 0), 0);
-    const confirmed = bookings.filter((b) => b.transporterAckStatus === 'confirmed').length;
-    const pending = bookings.filter((b) => b.transporterAckStatus === 'pending' && b.shipmentStatus !== 'cancelled').length;
-    return { totalOrders, totalValue, confirmed, pending };
-  }, [bookings]);
-
   if (!isAuthenticated) {
     return (
       <div className="flex items-center justify-center h-screen bg-slate-50 dark:bg-[#08141f]">
@@ -845,29 +986,12 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
     <div>
       {/* Bottom space (also in linesMode): the Actions menu opens downwards, and the page the portal is embedded in sizes to this
           content, so without it the menu is cut off by the footer. */}
-      <div className={linesMode ? 'w-full pb-48' : 'mx-auto w-full max-w-[1600px] px-4 pt-4 pb-48 sm:px-6 lg:px-8'}>
-        {/* linesMode (the aggregator dashboard) has no heading here: its Refresh button sits at the end of the stage tabs. */}
-        {!linesMode && <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Welcome back{(user as any)?.companyName ? `, ${displayCompanyName((user as any).companyName)}` : ''}
-            </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-[#8fb0cf]">
-              {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
-              {' · '}{bookings.length} booking{bookings.length === 1 ? '' : 's'} from shippers
-            </p>
-          </div>
-          <button
-            onClick={() => { fetchBookings(); window.dispatchEvent(new Event(PUBLIC_STATUS_REFRESH_EVENT)); }}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 transition-colors dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white dark:hover:bg-white/5"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            Refresh
-          </button>
-        </header>}
+      {/* Same frame and heading as the aggregator's page (AggregatorDashboardPage); linesMode gets both from that page. */}
+      <div className={linesMode ? 'w-full pb-48' : 'mx-auto max-w-7xl space-y-4 p-4 pb-48 sm:p-6 sm:pb-48'}>
+        {!linesMode && <h1 className="text-xl font-extrabold leading-8 text-slate-900 dark:text-white">Bookings</h1>}
 
-        {!linesMode && <div className="mb-5"><GoPublicCard wide /></div>}
+        {/* Quiet one-line card in the page's own look (white card, amber dot), not the loud blue banner. */}
+        {!linesMode && <GoPublicCard strip />}
         {!linesMode && isAggregator && <div className="mb-5"><AggregatorBanner /></div>}
         {!linesMode && needsSetup && !publicEligible && (
           <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 dark:bg-blue-900/20 px-4 py-3">
@@ -881,25 +1005,6 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
             </Link>
           </div>
         )}
-
-        {/* Stats: one card, four columns; icons in the accent colour (blue-* follows the website accent, index.css).
-            Always shown (0s included) so the dashboard never looks empty. Amber only when something is pending. */}
-        <div className={`mb-4 grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4 dark:border-[#1d3f5c] dark:bg-[#0d2438] ${linesMode ? 'hidden' : ''}`}>
-          {[
-            { label: `Order${stats.totalOrders === 1 ? '' : 's'} via FreightCompare`, value: String(stats.totalOrders), icon: <TrendingUp size={14} /> },
-            { label: 'Pending action', value: String(stats.pending), icon: <Bell size={14} />, alert: stats.pending > 0 },
-            { label: 'Confirmed', value: String(stats.confirmed), icon: <CheckCircle2 size={14} /> },
-            { label: 'Total business value', value: `₹${stats.totalValue.toLocaleString('en-IN')}`, icon: <IndianRupee size={14} /> },
-          ].map((c, i) => (
-            <div key={c.label} className={`flex items-center justify-between gap-2 px-4 py-1.5 ${i % 2 ? 'border-l' : ''} ${i > 1 ? 'border-t lg:border-t-0' : ''} ${i === 2 ? 'lg:border-l' : ''} border-slate-200 dark:border-[#1d3f5c]`}>
-              <div className={`flex min-w-0 items-center gap-1.5 text-xs ${c.alert ? 'text-blue-700 dark:text-blue-300' : 'text-slate-500 dark:text-[#8fb0cf]'}`}>
-                <span className={c.alert ? '' : 'text-slate-400 dark:text-[#6f93b8]'}>{c.icon}</span>
-                <span className="truncate">{c.label}</span>
-              </div>
-              <p className={`shrink-0 text-sm font-bold tracking-tight ${c.alert ? 'text-blue-700 dark:text-blue-300' : 'text-slate-900 dark:text-white'}`}>{c.value}</p>
-            </div>
-          ))}
-        </div>
 
         <div className="min-w-0">
         {loading && bookings.length === 0 ? (
@@ -933,113 +1038,125 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
             )}
           </div>
         ) : (() => {
-            const digitsOnly = (v?: string | number | null) => String(v ?? '').replace(/\D/g, '');
             // ERP-style register: one row per booking, one column per value, gridlines on every cell.
             // linesMode (the aggregator's all-couriers list) is tighter so it fits the page without a sideways scrollbar.
             const pad = linesMode ? 'px-2' : 'px-3';
-            const th = `border border-slate-200 dark:border-[#1d3f5c] bg-slate-100 dark:bg-white/5 ${pad} py-2 text-left text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-[#8fb0cf] whitespace-nowrap`;
-            const td = `border border-slate-200 dark:border-[#1d3f5c] ${pad} py-2 align-top text-xs text-slate-700 dark:text-[#c9dbec]`;
-            const btn = 'inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors dark:border-[#1d3f5c] dark:bg-transparent dark:text-white dark:hover:bg-white/5 whitespace-nowrap';
-            // Same rule BookingActions uses: only an accepted, still-open booking on an owner / employee login can send documents.
-            // Sending a document on a booking nobody has answered yet accepts it (the server does that first), like a reply by e-mail.
-            const canSendDocs = (b: Booking) => ['pending', 'acknowledged', 'confirmed'].includes(b.transporterAckStatus) && !readOnlyLogin && !['cancelled', 'completed'].includes(b.shipmentStatus || '') && !b.podAt;
-            const renderRow = (b: Booking, i: number) => {
+            // Header: quiet (sentence case, muted grey, 12px semibold) so the rows are read first. Cells: 13px.
+            // Alignment is set per column (thR for numbers), never two text-* classes on one cell.
+            const thBase = `border-b border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1d2e] ${pad} py-3 text-xs font-semibold text-slate-500 dark:text-[#8fb0cf] whitespace-nowrap`;
+            const th = `${thBase} text-left`;
+            const thR = `${thBase} text-right`;
+            const td = `border-b border-slate-100 dark:border-[#1d3f5c] ${pad} py-3 align-top text-[13px] text-slate-700 dark:text-[#c9dbec]`;
+            const renderRow = (b: Booking, showLr: boolean) => {
               const shipperName = [b.customerID?.firstName, b.customerID?.lastName].filter(Boolean).join(' ') || b.customerID?.companyName || 'A shipper';
               const isCancelled = b.shipmentStatus === 'cancelled';
               const isPending = b.transporterAckStatus === 'pending' && !isCancelled;
               const isAckedOnly = b.transporterAckStatus === 'acknowledged' && !isCancelled;
               const isNew = isPending && (Date.now() - new Date(b.createdAt).getTime()) < NEW_BADGE_WINDOW_MS;
-              const showContact = !(isCancelled || b.transporterAckStatus === 'declined');
               const stage = stageOf(b);
+              const urgency = urgencyOf(b, stage);
+              const look = urgency ? URGENCY_LOOK[urgency.level] : null;
               return (
-                <tr key={b._id} className={i % 2 ? 'bg-slate-50/60 dark:bg-white/[0.03]' : 'bg-white dark:bg-[#0d2438]'}>
-                  <td className={td}>
-                    <p className="font-bold text-slate-900 dark:text-white whitespace-nowrap">{b.bookingCode}</p>
-                    <p className="text-[11px] text-slate-400 whitespace-nowrap">{fmtDay(new Date(b.createdAt))}</p>
+                <tr key={b._id} onClick={() => openFiles(b._id)} className={`cursor-pointer transition-colors hover:bg-purple-50/60 dark:hover:bg-purple-900/10 ${selected.has(b._id) ? 'bg-purple-50/40 dark:bg-purple-900/10' : 'bg-white dark:bg-[#0d2438]'}`}>
+                  {/* Tick for the combined PDF; the cell swallows the click so ticking never opens the booking. Coloured left edge = pickup urgency. */}
+                  <td className={`${td} w-8 !pr-0 ${look?.edge || ''}`} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" aria-label={`Select ${b.bookingCode}`} checked={selected.has(b._id)} onChange={(e) => toggleSelected([b._id], e.target.checked)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-purple-600" />
                   </td>
+                  <td className={`${td} whitespace-nowrap font-bold text-slate-900 dark:text-white`}>{b.bookingCode}</td>
                   {/* Line names are "<courier> (<your org>)": the org part is you, so only the courier is shown (full name on hover). */}
-                  {linesMode && <td className={`${td} font-semibold text-slate-900 dark:text-white`} title={b.line || undefined}>{b.line ? b.line.replace(/\s*\([^)]*\)\s*$/, '') || b.line : '—'}</td>}
-                  <td className={`${td} min-w-[130px]`}>
-                    <p className="font-semibold text-slate-900 dark:text-white">{shipperName}</p>
-                    {b.customerID?.companyName && shipperName !== b.customerID.companyName && <p className="text-[11px] text-slate-500">{b.customerID.companyName}</p>}
+                  {linesMode && <td className={td} title={b.line || undefined}>{b.line ? b.line.replace(/\s*\([^)]*\)\s*$/, '') || b.line : '—'}</td>}
+                  {/* Company (person's name on hover), and the phone to call while the booking is live (same rule as the pop-up:
+                      not on a declined / cancelled one). WhatsApp / e-mail are in the pop-up the row opens. */}
+                  <td className={td}>
+                    <p className="max-w-[220px] truncate" title={shipperName}>{b.customerID?.companyName || shipperName}</p>
+                    {stage !== 'closed' && digitsOnly(b.customerID?.phone) && (
+                      <a href={`tel:${digitsOnly(b.customerID?.phone)}`} onClick={(e) => e.stopPropagation()} className="mt-0.5 inline-flex items-center gap-1 text-[11px] tabular-nums text-slate-500 hover:text-purple-700 hover:underline dark:text-[#8fb0cf]">
+                        <Phone size={11} /> {digitsOnly(b.customerID?.phone)}
+                      </a>
+                    )}
                   </td>
-                  <td className={`${td} ${linesMode ? 'min-w-[150px] max-w-[190px]' : 'min-w-[230px]'}`}>
-                    {showContact && (b.customerID?.phone || b.customerID?.email) ? (
-                      <div className="space-y-0.5">
-                        {b.customerID?.phone && (
-                          <p className="flex items-center gap-1.5 whitespace-nowrap">
-                            <a href={`tel:${digitsOnly(b.customerID.phone)}`} className="inline-flex items-center gap-1 hover:text-blue-700"><Phone size={11} /> {b.customerID.phone}</a>
-                            <a href={`https://wa.me/91${digitsOnly(b.customerID.phone)}`} target="_blank" rel="noopener noreferrer" title="WhatsApp" className="text-emerald-600 hover:text-emerald-700"><WhatsAppIcon size={12} /></a>
-                          </p>
-                        )}
-                        {b.customerID?.email && <a href={`mailto:${b.customerID.email}`} title={b.customerID.email} className="flex min-w-0 items-center gap-1 hover:text-blue-700"><Mail size={11} className="shrink-0" /> <span className={`block truncate ${linesMode ? 'max-w-[150px]' : 'max-w-[210px]'}`}>{b.customerID.email}</span></a>}
-                      </div>
-                    ) : <span className="text-slate-300">—</span>}
-                  </td>
-                  <td className={`${td} whitespace-nowrap font-semibold tabular-nums`}>
+                  <td className={`${td} whitespace-nowrap tabular-nums`}>
                     {b.pickupPincode} <ArrowRight size={11} className="inline text-slate-400" /> {b.dropPincode}
-                    {linesMode && <p className="text-[11px] font-normal text-slate-500">{b.totalBoxes} box{b.totalBoxes === 1 ? '' : 'es'} · {b.totalChargeableWeight} kg</p>}
+                    <p className="text-[11px] font-normal text-slate-500">{b.totalBoxes} box{b.totalBoxes === 1 ? '' : 'es'} · {b.totalChargeableWeight} kg</p>
                   </td>
-                  {!linesMode && <td className={`${td} whitespace-nowrap tabular-nums`}>{b.totalBoxes} box{b.totalBoxes === 1 ? '' : 'es'}<br /><span className="text-slate-500">{b.totalChargeableWeight} kg</span></td>}
                   <td className={`${td} whitespace-nowrap text-right font-bold tabular-nums text-slate-900 dark:text-white`}>₹{(b.freightCharge || b.invoiceValue || 0).toLocaleString('en-IN')}</td>
                   <td className={`${td} tabular-nums whitespace-nowrap`}>
-                    {b.pickupDate && Number.isFinite(new Date(b.pickupDate).getTime())
-                      ? <>{fmtDay(new Date(b.pickupDate))}{b.pickupTime && <p className="text-[11px] text-slate-500">{fmtClock(b.pickupTime)}</p>}</>
-                      : (b.pickupDate || '—')}
-                    {(isPending || isAckedOnly) && <div><PickupBadge pickupDate={b.pickupDate} pickupTime={b.pickupTime} /></div>}
+                    {b.pickupDate ? <>{fmtPickupDay(b.pickupDate)}{b.pickupTime && `, ${fmtClock(b.pickupTime)}`}</> : '—'}
                   </td>
+                  {/* The deadline lives in the Status pill (the column people read), in the urgency colour; one signal, not a chip too. */}
                   <td className={td}>
-                    <div className="flex flex-col items-start gap-1">
-                      <span className={`inline-flex items-start gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold leading-4 ${STATUS_TONE[stage]}`}>
-                        {stage === 'done' && <CheckCircle2 size={11} className="mt-0.5 shrink-0" />}
-                        {/* "Delivered · POD received" -> "Delivered" / "POD received": two clean lines, never a word per line. */}
-                        <span>{STATUS_LABEL[stage](b).split(' · ').map((part) => <span key={part} className="block whitespace-nowrap">{part}</span>)}</span>
-                      </span>
-                      {isNew && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-medium text-white">New</span>}
-                      {b.transporterAckStatus === 'declined' && b.transporterDeclineReason && <span className="text-[11px] text-red-600">{b.transporterDeclineReason}</span>}
-                    </div>
+                    {(() => {
+                      const [main, sub] = STATUS_LABEL[stage](b).split(' · ');
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                          {urgency
+                            ? <span className={`rounded-full px-3 py-1 text-[13px] font-bold ${look!.pill}`}>{urgency.pill}</span>
+                            : <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_TONE[stage]}`}>{main}</span>}
+                          {sub && !urgency && <span className={`text-[11px] ${stage === 'done' ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>{sub}</span>}
+                          {isNew && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-medium text-white">New</span>}
+                        </div>
+                      );
+                    })()}
+                    {['pending', 'acknowledged'].includes(b.transporterAckStatus) && !b.shipmentStatus && b.ackDueAt && <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">Reply by {new Date(b.ackDueAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>}
+                    {b.transporterAckStatus === 'declined' && !b.ackExpired && b.transporterDeclineReason && <p className="mt-1 max-w-[200px] truncate text-[11px] text-slate-500" title={b.transporterDeclineReason}>{b.transporterDeclineReason}</p>}
+                    {(() => { const s = b.deliveryRating?.score || b.whatsappRating?.score; const c = b.deliveryRating?.comment; return s ? <p className="mt-1 max-w-[220px] truncate text-[11px] text-amber-600 dark:text-amber-300" title={c || undefined}>{'★'.repeat(s)}{'☆'.repeat(5 - s)}{c && <span className="text-slate-500"> · {c}</span>}</p> : null; })()}
                   </td>
-                  <td className={`${td} whitespace-nowrap tabular-nums`}>{b.lrNumber ? <button type="button" onClick={() => trackAwb(b.lrNumber!, linesMode ? b.lineId : undefined)} title="Track on the courier's site" className="font-semibold text-blue-700 underline-offset-2 hover:underline dark:text-blue-300">{b.lrNumber}</button> : <span className="text-slate-300">—</span>}</td>
-                  <td className={td}>
-                    <div className="flex items-center gap-1.5">
-                      <button onClick={() => openFiles(b._id)} title="Files for this booking" className={btn}><Eye size={12} /> View{(b.sharedFiles?.length ?? 0) > 0 ? ` (${b.sharedFiles!.length})` : ''}</button>
-                      <ActionsMenu items={[
-                        ...((isPending || isAckedOnly) ? [{ label: 'Confirm booking', icon: <CheckCircle2 size={13} />, tone: 'primary' as const, disabled: actingOn === b._id, onClick: () => setAckStatus(b._id, 'confirmed') }] : []),
-                        ...(isPending ? [{ label: 'Acknowledge', icon: <ThumbsUp size={13} />, disabled: actingOn === b._id, onClick: () => setAckStatus(b._id, 'acknowledged') }] : []),
-                        ...(canSendDocs(b) ? [
-                          { label: 'Send LR / AWB', icon: <Paperclip size={13} />, onClick: () => openFiles(b._id, 'lr') },
-                          { label: 'Send box slip', icon: <Paperclip size={13} />, onClick: () => openFiles(b._id, 'box_slip') },
-                          { label: 'Send POD', icon: <Paperclip size={13} />, onClick: () => openFiles(b._id, 'pod') },
-                        ] : []),
-                        { label: 'Booking details', icon: <FileText size={13} />, onClick: () => setViewingBooking(b) },
-                        ...((isPending || isAckedOnly) ? [{ label: 'Decline', icon: <XCircle size={13} />, tone: 'danger' as const, disabled: actingOn === b._id, onClick: () => handleDeclineClick(b) }] : []),
-                        // Only a declined / cancelled booking can be removed: a live or delivered one is the record behind billing and MIS.
-                        ...(stage === 'closed' && !readOnlyLogin ? [{ label: 'Remove from my list', icon: <Trash2 size={13} />, tone: 'danger' as const, onClick: () => removeForMe(b) }] : []),
-                      ]} />
-                    </div>
+                  {/* Looked up, not read first: muted monospace, purple only on hover. */}
+                  {showLr && <td className={`${td} whitespace-nowrap`}>{b.lrNumber ? <button type="button" onClick={(e) => { e.stopPropagation(); trackAwb(b.lrNumber!, linesMode ? b.lineId : undefined); }} title="Track on the courier's site" className="font-mono text-xs text-slate-500 underline-offset-2 hover:text-purple-700 hover:underline dark:text-[#8fb0cf]">{b.lrNumber}</button> : <span className="text-slate-300">—</span>}</td>}
+                  {/* While a reply is pending, the reply itself is on the row (Confirm / Decline); the rarer Acknowledge and Details
+                      sit under More. On every other row the row click (pop-up) is the action. */}
+                  <td className={td} onClick={(e) => e.stopPropagation()}>
+                    {(isPending || isAckedOnly) && (
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <button type="button" disabled={actingOn === b._id} onClick={() => setAckStatus(b._id, 'confirmed')}
+                          className="inline-flex items-center gap-1 rounded-md bg-purple-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-purple-700 disabled:opacity-50">
+                          <CheckCircle2 size={13} /> Confirm
+                        </button>
+                        <button type="button" disabled={actingOn === b._id} onClick={() => handleDeclineClick(b)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-[#1d3f5c] dark:bg-transparent">
+                          <XCircle size={13} /> Decline
+                        </button>
+                        <ActionsMenu iconOnly items={[
+                          ...(isPending ? [{ label: 'Acknowledge', icon: <ThumbsUp size={13} />, disabled: actingOn === b._id, onClick: () => setAckStatus(b._id, 'acknowledged') }] : []),
+                          { label: 'Booking details', icon: <FileText size={13} />, onClick: () => setViewingBooking(b) },
+                          ...(canRemove(b) && !readOnlyLogin ? [{ label: 'Remove from my list', icon: <Trash2 size={13} />, tone: 'danger' as const, onClick: () => removeForMe(b) }] : []),
+                        ]} />
+                      </div>
+                    )}
+                    {!(isPending || isAckedOnly) && urgency?.level === 'stale' && canRemove(b) && !readOnlyLogin && (
+                      <button type="button" onClick={() => removeForMe(b)}
+                        className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 whitespace-nowrap dark:bg-transparent">
+                        <Trash2 size={13} /> Remove
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
             };
-            const renderTable = (list: Booking[]) => (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#1d3f5c]">
-                <table className={`w-full border-collapse ${linesMode ? '' : 'min-w-[1150px]'}`}>
+            // The table scrolls inside its own box so the header stays pinned (sticky did nothing inside an overflow-x wrapper that
+            // never scrolls vertically, so the column names scrolled away).
+            // LR / AWB column only when a row in the list has one (never on Needs reply): no column of dashes.
+            const renderTable = (list: Booking[], showLr = list.some((b) => b.lrNumber)) => (
+              <div className="max-h-[calc(100vh-9rem)] overflow-auto rounded-xl border border-slate-200 dark:border-[#1d3f5c]">
+                <table className={`w-full border-collapse ${linesMode ? '' : 'min-w-[960px]'}`}>
                   <thead className="sticky top-0 z-10">
                     <tr>
+                      <th className={`${th} w-8 !pr-0`}>
+                        <input type="checkbox" aria-label="Select all bookings shown" checked={list.length > 0 && list.every((b) => selected.has(b._id))}
+                          onChange={(e) => toggleSelected(list.map((b) => b._id), e.target.checked)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-purple-600" />
+                      </th>
                       <th className={th}>Booking</th>
                       {linesMode && <th className={th}>Courier</th>}
                       <th className={th}>Shipper</th>
-                      <th className={th}>Contact</th>
-                      <th className={th}>{linesMode ? 'Route / load' : 'Route'}</th>
-                      {!linesMode && <th className={th}>Load</th>}
-                      <th className={`${th} text-right`}>Freight</th>
+                      <th className={th}>Route / load</th>
+                      <th className={thR}>Freight</th>
                       <th className={th}>Pickup</th>
                       <th className={th}>Status</th>
-                      <th className={th}>LR / AWB</th>
+                      {showLr && <th className={th}>LR / AWB</th>}
                       <th className={th}>Actions</th>
                     </tr>
                   </thead>
-                  <tbody>{list.map(renderRow)}</tbody>
+                  <tbody>{list.map((b) => renderRow(b, showLr))}</tbody>
                 </table>
               </div>
             );
@@ -1056,31 +1173,38 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
               ];
               return (
                 <div>
-                  {/* Same KPI cards as the shipper's Bookings page: one card per stage, label and count on one line. */}
-                  <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {/* KPI cards, one neutral look (KPI_ICON): big count over a sentence-case label. The chosen card is the only purple
+                      one (border, tint, filled icon), so the active filter is obvious even when two counts are equal. */}
+                  <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                     {tiles.map((t) => {
                       const on = tab === t.key;
-                      const hot = t.action && t.n > 0;
+                      const Icon = KPI_ICON[t.key];
+                      const countTone = t.n === 0 ? 'text-slate-400 dark:text-[#6f93b8]' : t.action ? 'text-[#b45309] dark:text-[#fbbf24]' : 'text-slate-900 dark:text-white';
                       return (
                         <button
                           key={t.key}
                           type="button"
                           onClick={() => setStageTab(t.key)}
                           aria-pressed={on}
-                          className={`flex items-center justify-between gap-2 whitespace-nowrap rounded-xl border px-3 py-2.5 text-left shadow-sm transition-colors ${on ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600 dark:bg-blue-900/20' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-[#1d3f5c] dark:bg-[#0d2438]'}`}
+                          className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition ${on
+                            ? 'border-purple-600 bg-purple-50 shadow-sm ring-1 ring-purple-600 dark:border-purple-400 dark:bg-purple-900/20 dark:ring-purple-400'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm dark:border-[#1d3f5c] dark:bg-[#0d2438]'}`}
                         >
-                          <span className={`flex min-w-0 items-center gap-1.5 truncate text-xs font-bold ${on ? 'text-blue-700 dark:text-blue-300' : t.n > 0 ? 'text-slate-700 dark:text-white' : 'text-slate-400 dark:text-[#6f93b8]'}`}>
-                            {t.label}
-                            {t.key === 'pendingAccept' && newCount > 0 && <span className="h-2 w-2 flex-none rounded-full bg-red-500" aria-label="New booking" />}
+                          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${on ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-[#8fb0cf]'}`}><Icon size={20} /></span>
+                          <span className="min-w-0">
+                            <span className={`block text-2xl font-extrabold leading-7 tabular-nums ${countTone}`}>{t.n}</span>
+                            <span className={`flex items-center gap-1.5 text-xs font-semibold leading-tight ${on ? 'text-purple-800 dark:text-purple-200' : 'text-slate-600 dark:text-[#8fb0cf]'}`}>
+                              {t.label}
+                              {t.key === 'pendingAccept' && newCount > 0 && <span className="h-2 w-2 flex-none rounded-full bg-red-500" aria-label="New booking" />}
+                            </span>
                           </span>
-                          <span className={`shrink-0 text-xl font-extrabold tabular-nums ${hot ? 'text-amber-600 dark:text-amber-300' : on ? 'text-blue-700 dark:text-blue-300' : t.n > 0 ? 'text-slate-900 dark:text-white' : 'text-slate-300 dark:text-[#3d5f80]'}`}>{t.n}</span>
                         </button>
                       );
                     })}
                   </div>
                   {/* Search + filters on one line (as on the shipper's page), then Refresh. */}
                   <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <div className="relative w-full max-w-md">
+                    <div className="relative min-w-[240px] flex-1">
                       <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by booking ID, AWB, shipper, phone or pincode..." aria-label="Search bookings"
                         className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm shadow-sm placeholder-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white" />
@@ -1092,23 +1216,46 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                         {couriers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                       </select>
                     )}
-                    <select aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as 'latest' | 'oldest')}
+                    <select aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as 'pickup' | 'latest' | 'oldest')}
                       className="ml-auto rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white">
+                      <option value="pickup">Most urgent first</option>
                       <option value="latest">Latest first</option>
                       <option value="oldest">Oldest first</option>
                     </select>
-                    {/* A single organisation list has no heading, so its Refresh sits here; the transporter page keeps its header Refresh. */}
-                    {linesMode && <button
-                      type="button"
-                      onClick={() => { fetchBookings(); }}
-                      disabled={loading}
-                      title="Refresh bookings"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white"
-                    >
-                      <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
-                    </button>}
+                    {/* No Refresh button: the list updates itself every 20 s and when the tab is shown again (see the poll effect). */}
                   </div>
-                  {hint && <p className="mb-3 text-xs text-slate-500 dark:text-[#8fb0cf]">{hint}</p>}
+                  {/* While bookings are ticked, the hint line becomes the selection bar (same place, no layout jump). */}
+                  {selected.size > 0 ? (() => {
+                    // Reply in bulk only to ticked bookings still waiting on a reply (ticks can span tabs: ids survive a tab switch).
+                    const replyable = bookings.filter((b) => selected.has(b._id) && awaitingReply(b));
+                    const busy = actingOn !== null;
+                    return (
+                    <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm dark:border-purple-800/50 dark:bg-purple-900/20">
+                      <span className="font-semibold text-purple-900 dark:text-purple-100">{selected.size} selected</span>
+                      {replyable.length > 0 && (
+                        <>
+                          <button type="button" disabled={busy} onClick={() => confirmMany(replyable)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60">
+                            <CheckCircle2 size={14} /> Confirm {replyable.length}
+                          </button>
+                          <button type="button" disabled={busy} onClick={() => setDeclining(replyable)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:bg-transparent">
+                            <XCircle size={14} /> Decline {replyable.length}
+                          </button>
+                        </>
+                      )}
+                      <button type="button" onClick={() => downloadPdf([...selected])} disabled={pdfBusy || selected.size > 200}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60">
+                        <Download size={14} /> {pdfBusy ? 'Making PDF…' : 'Download PDF'}
+                      </button>
+                      <button type="button" onClick={() => setSelected(new Set())} className="text-sm font-medium text-purple-700 hover:underline dark:text-purple-300">Clear</button>
+                      {selected.size > 200 && <span className="text-xs text-red-600">At most 200 bookings in one PDF.</span>}
+                    </div>
+                    );
+                  })() : (
+                    // No urgent summary banner: the Status pills and "Most urgent first" order already say what to do first.
+                    hint && <p className="mb-3 text-xs text-slate-500 dark:text-[#8fb0cf]">{hint}</p>
+                  )}
                   {shown.length > 0 ? renderTable(shown) : <p className="text-sm italic text-slate-400 dark:text-[#6f93b8]">{query.trim() ? `No booking in this tab matches "${query.trim()}".` : 'Nothing here right now.'}</p>}
                 </div>
               );
@@ -1117,16 +1264,21 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
         </div>
       </div>
 
-      {filesBooking && <BookingFilesModal booking={filesBooking} initialKind={filesKind} onClose={() => setFilesId(null)} onChanged={() => fetchBookings(true)} readOnly={readOnlyLogin} />}
+      {filesBooking && <BookingFilesModal booking={filesBooking} initialKind={filesKind} onClose={() => setFilesId(null)} onChanged={() => fetchBookings(true)} readOnly={readOnlyLogin}
+        onDetails={() => { setViewingBooking(filesBooking); setFilesId(null); }}
+        onDownload={() => downloadPdf([filesBooking._id])} downloading={pdfBusy}
+        // Declined / cancelled, or stale for more than 3 days (canRemove): a live or delivered one is the record behind billing and MIS.
+        onRemove={canRemove(filesBooking) && !readOnlyLogin ? () => { setFilesId(null); removeForMe(filesBooking); } : undefined} />}
       {viewingBooking && (
         <BookingDetailModal booking={viewingBooking} onClose={() => setViewingBooking(null)} onChanged={() => fetchBookings(true)} readOnly={readOnlyLogin} pin={modalPin} />
       )}
 
-      {decliningBooking && (
+      {declining && (
         <DeclineReasonModal
+          count={declining.length}
           onPick={(reason) => confirmDecline(reason)}
           onSkip={() => confirmDecline(undefined)}
-          onClose={() => setDecliningBooking(null)}
+          onClose={() => setDeclining(null)}
           pin={modalPin}
         />
       )}

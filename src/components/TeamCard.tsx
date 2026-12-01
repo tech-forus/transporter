@@ -61,8 +61,8 @@ const TeamCard = ({ team, onChange }: { team: TeamMember[]; onChange: (t: TeamMe
   return (
     // Rendered inside the Profile "Team" card, under the on-ground contact.
     <div className="space-y-2">
-      <p className="text-xs text-slate-500 dark:text-[#8fb0cf]" title="Gets your booking requests on WhatsApp. First to tap Accept handles it.">
-        WhatsApp booking team <span className="text-slate-400">· {team.length}/{MAX} · first to tap Accept handles a booking</span>
+      <p className="flex items-baseline justify-between text-xs text-slate-500 dark:text-[#8fb0cf]" title="Gets your booking requests on WhatsApp. First to tap Accept handles it.">
+        <span>WhatsApp booking team</span><span>{team.length}/{MAX}</span>
       </p>
         {team.length > 0 && (
           <ul className="divide-y divide-slate-100 dark:divide-[#1d3f5c] rounded-xl border border-slate-200 dark:border-[#1d3f5c]">
