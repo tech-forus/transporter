@@ -15,7 +15,7 @@ import {
   RefreshCw, ChevronDown, MoreHorizontal, Trash2, Mail, Phone,
   CheckCircle2, XCircle, ThumbsUp, Bell, Eye, X,
   ArrowRight, AlertTriangle, Download, Search, FileText,
-  Hourglass, Truck, PackageCheck, Layers, ScanLine,
+  Hourglass, Truck, PackageCheck, Layers, ScanLine, Copy,
 } from 'lucide-react';
 import { useRateSetup } from '../hooks/useRateSetup';
 import GoPublicCard, { PUBLIC_STATUS_REFRESH_EVENT, usePublicStatus } from '../components/GoPublicCard';
@@ -287,11 +287,30 @@ const BookingFilesModal = ({ booking, onClose, onChanged, readOnly, initialKind,
     && all.some((g, j) => j !== i && g.fromSide === 'shipper' && g.kind === f.kind && g.filename === f.filename && new Date(g.at).getTime() > new Date(f.at).getTime())));
   // Same "can act" rule as BookingActions: when it shows nothing, the pop-up is one column (no empty right side).
   const canAct = !readOnly && ['pending', 'acknowledged', 'confirmed'].includes(booking.transporterAckStatus) && !['cancelled', 'completed'].includes(booking.shipmentStatus || '') && !booking.podAt;
-  const twoCols = canAct && files.length > 0;
+  // The shipper's invoice / e-way bill numbers (read off their documents) sit under the documents, one tap to copy into the carrier's own system.
+  const nums = [['Invoice no.', booking.invoiceNo], ['E-way bill no.', booking.ewayBillNo]].filter(([, v]) => v) as [string, string][];
+  const copyNo = async (label: string, v: string) => { try { await navigator.clipboard.writeText(v); toast.success(`${label} copied`); } catch { toast.error('Could not copy: select the number and copy it.'); } };
+  const twoCols = canAct && (files.length > 0 || nums.length > 0);
   const iconBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-transparent text-slate-600 dark:text-white hover:bg-purple-50 hover:text-purple-700';
+  const billsCard = nums.length > 0 ? (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#1d3f5c] dark:bg-transparent">
+      <p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:border-[#1d3f5c] dark:bg-white/5 dark:text-[#8fb0cf]">Bills</p>
+      <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0 dark:divide-[#1d3f5c]">
+        {nums.map(([label, v]) => (
+          <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">{label}</p>
+              <p className="select-all truncate font-mono text-sm font-semibold text-slate-900 dark:text-white" title={v}>{v}</p>
+            </div>
+            <button type="button" onClick={() => copyNo(label, v)} title={`Copy ${label}`} aria-label={`Copy ${label}`} className={iconBtn}><Copy size={15} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  ) : null;
   return createPortal(
     <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
-      <div className={`bg-white dark:bg-[#0d2438] w-[94vw] ${twoCols ? 'max-w-6xl' : 'max-w-2xl'} rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto`} onClick={(e) => e.stopPropagation()}>
+      <div className={`bg-white dark:bg-[#0d2438] w-[94vw] ${twoCols ? 'max-w-6xl' : 'max-w-2xl'} rounded-2xl shadow-2xl max-h-[96vh] overflow-y-auto`} onClick={(e) => e.stopPropagation()}>
         {/* Header: two mirrored columns, each label / title / one line / one row of same-look buttons. Left = the booking and what
             to do with it, right = the shipper and how to reach them. Close sits alone in the corner. */}
         <div className="relative rounded-t-2xl border-b border-slate-200 bg-purple-50 px-5 py-4 pr-14 dark:border-[#1d3f5c] dark:bg-purple-900/20">
@@ -328,6 +347,8 @@ const BookingFilesModal = ({ booking, onClose, onChanged, readOnly, initialKind,
         {/* Two columns (as on the shipper's booking pop-up): the documents on the left, what to do next on the right. One column when
             either side would be empty. */}
         <div className={`grid grid-cols-1 items-start gap-4 p-5 ${twoCols ? 'lg:grid-cols-[3fr_2fr]' : ''}`}>
+          {(files.length > 0 || !canAct || nums.length > 0) && (
+            <div className="space-y-4">
           {(files.length > 0 || !canAct) && (
             <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-[#1d3f5c]">
               <p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:border-[#1d3f5c] dark:bg-white/5 dark:text-[#8fb0cf]">Documents</p>
@@ -373,11 +394,16 @@ const BookingFilesModal = ({ booking, onClose, onChanged, readOnly, initialKind,
               )}
             </div>
           )}
-          {/* Save the LR / AWB number, or send the LR copy, box slip, POD: the shipper is told on every channel. */}
+          {billsCard}
+            </div>
+          )}
           {canAct && (
-            <div className="rounded-xl border border-purple-200 bg-white p-4 shadow-sm dark:border-[#1d3f5c] dark:bg-transparent">
-              <p className="text-base font-semibold text-slate-900 dark:text-white">Next step</p>
-              <BookingActions booking={booking} onChanged={onChanged} onDone={onClose} readOnly={readOnly} initialKind={initialKind} />
+            <div className="space-y-4">
+              {/* Save the LR / AWB number, or send the LR copy, box slip, POD: the shipper is told on every channel. */}
+              <div className="rounded-xl border border-purple-200 bg-white p-4 shadow-sm dark:border-[#1d3f5c] dark:bg-transparent">
+                <p className="text-base font-semibold text-slate-900 dark:text-white">Next step</p>
+                <BookingActions booking={booking} onChanged={onChanged} onDone={onClose} readOnly={readOnly} initialKind={initialKind} />
+              </div>
             </div>
           )}
         </div>
@@ -876,6 +902,19 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
     }
   };
 
+  // In transit -> delivered in one click (the same step as "Mark delivered" in the booking pop-up; the shipper is told). Next: the POD.
+  const markDeliveredRow = async (b: Booking) => {
+    if (!window.confirm(`Mark booking ${b.bookingCode} as delivered? The shipper will be told.`)) return;
+    setActingOn(b._id);
+    try {
+      await axios.post(`${API_BASE_URL}/api/bookings/${b._id}/portal/delivered`);
+      toast.success('Marked delivered.');
+      fetchBookings(true);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Could not mark it delivered. Please try again.');
+    } finally { setActingOn(null); }
+  };
+
   // "Delete for me": gone from this list only (the shipper still has it).
   const removeForMe = async (b: Booking) => {
     if (!window.confirm(`Remove booking ${b.bookingCode} from your list? It stays in FreightCompare's records, and the shipper still sees it.`)) return;
@@ -1122,6 +1161,12 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                           ...(canRemove(b) && !readOnlyLogin ? [{ label: 'Remove from my list', icon: <Trash2 size={13} />, tone: 'danger' as const, onClick: () => removeForMe(b) }] : []),
                         ]} />
                       </div>
+                    )}
+                    {stage === 'inTransit' && !readOnlyLogin && (
+                      <button type="button" disabled={actingOn === b._id} onClick={() => markDeliveredRow(b)}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-purple-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-purple-700 disabled:opacity-50">
+                        <CheckCircle2 size={13} /> Mark delivered
+                      </button>
                     )}
                     {!(isPending || isAckedOnly) && urgency?.level === 'stale' && canRemove(b) && !readOnlyLogin && (
                       <button type="button" onClick={() => removeForMe(b)}
