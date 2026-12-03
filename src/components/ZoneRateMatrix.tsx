@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef, KeyboardEvent } from "react";
-import { SlidersHorizontal, Upload, Copy, Trash2, AlertCircle, CheckCircle2, X, Eye, EyeOff, Maximize2, Minimize2 } from "lucide-react";
+import { SlidersHorizontal, Upload, Copy, Trash2, AlertCircle, CheckCircle2, X, Maximize2, Minimize2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useModalIframePin } from "../hooks/useModalIframePin";
 
@@ -16,9 +16,11 @@ interface ZoneRateMatrixProps {
   onRemoveZone?: (index: number) => void;
   title?: string;
   subtitle?: React.ReactNode;
+  // Zone the transporter picks up from. Its row is always shown, even while still empty.
+  originZone?: string | null;
 }
 
-export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, onRemoveZone, title, subtitle }: ZoneRateMatrixProps) {
+export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, onRemoveZone, title, subtitle, originZone }: ZoneRateMatrixProps) {
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [pasteData, setPasteData] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -32,7 +34,8 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
   // mentioned and are there even if there price isnt there show them but on
   // both sides row and columns as blacks needing to be filled unless ofc
   // user wants them gone".
-  const [showAllRows, setShowAllRows] = useState(true);
+  // Rows are ORIGINS: only rows that hold a rate (plus the pickup zone's row and any the user adds) are shown, because most
+  // rate sheets price a single pickup. Columns are always every destination zone.
 
   const inputRefs = useRef<(HTMLInputElement | null)[][]>([]);
 
@@ -67,8 +70,10 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
     return () => { document.body.style.overflow = prevOverflow; };
   }, [showBulkPaste]);
 
+  const originIdx = originZone ? zoneLabels.indexOf(originZone) : -1;
+
   const rowNeedsConfirm = (i: number) => {
-    if (confirmedRows.has(i)) return false;
+    if (confirmedRows.has(i) || i === originIdx) return false;
     if ((zoneRates[i] || []).some(v => v > 0)) return false;
     return zoneRates.some((r, k) => k !== i && r.some(v => v > 0));
   };
@@ -103,26 +108,12 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
   // being shown in columns if its not in rows... if its intentional maybe
   // dont show the blank rows that are not needed or there? if they there
   // show them 100%".
-  const activeZoneIndices = useMemo(() => {
-    if (showAllRows) return zoneLabels.map((_, i) => i);
-    const withData = zoneLabels
-      .map((_, i) => i)
-      .filter(i => {
-        const asOrigin = (zoneRates[i] || []).some(v => v > 0);
-        const asDestination = zoneRates.some(row => (row?.[i] || 0) > 0);
-        return asOrigin || asDestination;
-      });
-    return withData.length > 0 ? withData : zoneLabels.map((_, i) => i);
-  }, [showAllRows, zoneRates, zoneLabels]);
-
-  // Independent of showAllRows — whether the "Hide empty zones" toggle has
-  // anything to actually do, so it isn't offered when every zone already has
-  // real data.
-  const hasEmptyZones = useMemo(() => zoneLabels.some((_, i) => {
-    const asOrigin = (zoneRates[i] || []).some(v => v > 0);
-    const asDestination = zoneRates.some(row => (row?.[i] || 0) > 0);
-    return !asOrigin && !asDestination;
-  }), [zoneRates, zoneLabels]);
+  const activeZoneIndices = useMemo(() => zoneLabels.map((_, i) => i), [zoneLabels]); // columns: every destination zone
+  const activeRowIndices = useMemo(() => {
+    const rows = activeZoneIndices.filter(i => (zoneRates[i] || []).some(v => v > 0) || confirmedRows.has(i) || i === originIdx);
+    return rows.length > 0 ? rows : activeZoneIndices; // nothing entered and no pickup known yet: show all so there is something to type into
+  }, [activeZoneIndices, zoneRates, confirmedRows, originIdx]);
+  const hiddenRowIndices = useMemo(() => activeZoneIndices.filter(i => !activeRowIndices.includes(i)), [activeZoneIndices, activeRowIndices]);
 
   const handleKeyDown = (i: number, j: number, e: KeyboardEvent<HTMLInputElement>) => {
     let nextI = i;
@@ -130,15 +121,15 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
 
     switch (e.key) {
       case 'ArrowUp': {
-        const pos = activeZoneIndices.indexOf(i);
-        nextI = activeZoneIndices[Math.max(0, pos - 1)] ?? i;
+        const pos = activeRowIndices.indexOf(i);
+        nextI = activeRowIndices[Math.max(0, pos - 1)] ?? i;
         e.preventDefault();
         break;
       }
       case 'ArrowDown':
       case 'Enter': {
-        const pos = activeZoneIndices.indexOf(i);
-        nextI = activeZoneIndices[Math.min(activeZoneIndices.length - 1, pos + 1)] ?? i;
+        const pos = activeRowIndices.indexOf(i);
+        nextI = activeRowIndices[Math.min(activeRowIndices.length - 1, pos + 1)] ?? i;
         e.preventDefault();
         break;
       }
@@ -326,25 +317,21 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
             {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             {expanded ? 'Close' : 'Expand'}
           </button>
-          {!showAllRows && (
-            <button
-              type="button"
-              onClick={() => setShowAllRows(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-amber-50 text-amber-700 rounded-lg font-medium hover:bg-amber-100 transition"
+          {hiddenRowIndices.length > 0 && (
+            <select
+              value=""
+              onChange={(e) => {
+                const i = Number(e.target.value);
+                if (Number.isNaN(i)) return;
+                setConfirmedRows(prev => new Set(prev).add(i));
+                setTimeout(() => inputRefs.current[i]?.find(el => el)?.focus(), 0);
+              }}
+              className="px-3 py-1.5 text-sm bg-slate-50 text-slate-600 rounded-lg font-medium hover:bg-slate-100 transition border-0 cursor-pointer"
+              aria-label="Also pick up from another zone"
             >
-              <Eye size={14} />
-              Show all {zoneLabels.length} zones
-            </button>
-          )}
-          {showAllRows && hasEmptyZones && (
-            <button
-              type="button"
-              onClick={() => setShowAllRows(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-slate-50 text-slate-600 rounded-lg font-medium hover:bg-slate-100 transition"
-            >
-              <EyeOff size={14} />
-              Hide empty zones
-            </button>
+              <option value="">+ Also pick up from…</option>
+              {hiddenRowIndices.map(i => <option key={i} value={i}>{zoneLabels[i]}</option>)}
+            </select>
           )}
           <button
             type="button"
@@ -558,7 +545,7 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
             </tr>
           </thead>
           <tbody className="bg-white">
-            {activeZoneIndices.map(i => {
+            {activeRowIndices.map(i => {
               const row = zoneRates[i];
               return (
               <tr key={i} className="border-t border-slate-200">

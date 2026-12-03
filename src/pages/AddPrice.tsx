@@ -1828,17 +1828,6 @@ export default function AddPrice() {
               Shown on the same "Rates" step as Review below, not as its own step. */}
           {!skipMatrixStep && step === 1 && (
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-              {zoneRatesPartiallyPopulated && (
-                <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
-                  <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
-                  <span>
-                    Only one origin zone's rates were found in the uploaded file — the source sheet appears to list a single
-                    per-destination-zone price list rather than a full zone-to-zone matrix. Please review and fill in the
-                    remaining rows below.
-                  </span>
-                </div>
-              )}
-
               {isReturningTransporter && (
                 <div className="mb-3">
                   {!showZoneUploadPanel ? (
@@ -1948,6 +1937,7 @@ export default function AddPrice() {
                     zoneRates={zoneRates}
                     onRatesChange={setZoneRates}
                     onRemoveZone={handleRemoveZone}
+                    originZone={pickupZone}
                     title="Zone-to-Zone Rates"
                     subtitle={<>Per-kilogram rate between each zone — use <strong>Bulk Paste</strong> to import from Excel.</>}
                   />

@@ -98,6 +98,9 @@ export default function VerifyOtpPage() {
       if (data.token) {
         const wasAggregator = sessionStorage.getItem('transporter_signup_account_type') === 'aggregator';
         loginWithToken(data.token);
+        // Signup is finished: only now is the Page 1 draft thrown away (it is kept so Back can reopen it).
+        ['transporter_onboarding_form_data', 'transporter_onboarding_current_step', 'transporter_onboarding_mode', 'transporter_pickup'].forEach(k => localStorage.removeItem(k));
+        sessionStorage.removeItem('transporter_individual_lane_rates');
         sessionStorage.removeItem('transporter_signup_org_type');
         sessionStorage.removeItem('transporter_signup_email');
         sessionStorage.removeItem('transporter_signup_phone');

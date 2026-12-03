@@ -32,7 +32,10 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
               maxLength={6}
               autoFocus
               value={value.pincode}
-              onChange={e => onChange({ ...value, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+              onChange={e => {
+                setEditing(true); // keep the field open after the first digit (it was only open because the pincode was empty)
+                onChange({ ...value, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) });
+              }}
               className="w-28 rounded-lg border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] px-3 py-1.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             />
             <button

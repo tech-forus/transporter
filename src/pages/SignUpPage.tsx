@@ -23,10 +23,12 @@ import { TermsModal } from '../components/TermsModal';
 import IndividualLaneRatesStep, { type LaneRate } from '../components/IndividualLaneRatesStep';
 import AddressAutosuggest from '../components/AddressAutosuggest';
 import AddressLocationPicker, { type AddressLocationValue } from '../components/AddressLocationPicker';
+import { geocodeAddress } from '../services/geoApi';
 import { IS_WEB } from '../config/host';
 import OfficeAddressField from '../components/OfficeAddressField';
 import { clearPricingDraft, preparePricingForNewExtraction } from '../utils/pricingDraft';
-import { tryReadZoneMatrixFromFile, resolveOriginPincode } from '../lib/clientExcelParser';
+import { tryReadZoneMatrixFromFile, resolveOriginPincode, readWorkbookRows } from '../lib/clientExcelParser';
+import { parsePincodePriceRows } from '../lib/pincodePriceSheet';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 
 // --- Type Definitions for State ---
@@ -581,7 +583,7 @@ export default function SignUpPage() {
     }
     return (localStorage.getItem('transporter_onboarding_mode') as any) || 'selection';
   });
-  const [aiFiles, setAiFiles] = useState<Array<{ file: File; id: string; category: 'company_details' | 'charges' | 'zone_data' }>>([]);
+  const [aiFiles, setAiFiles] = useState<Array<{ file: File; id: string }>>([]);
   const [extractionLogs, setExtractionLogs] = useState<string[]>([]);
   const [isAiDragging, setIsAiDragging] = useState(false);
   const [aiProgress, setAiProgress] = useState(0);
@@ -888,6 +890,20 @@ export default function SignUpPage() {
     setIsParsingFile(true);
     (async () => {
       try {
+        // Shared, tested reader first (same one AddPrice uses): "pincode + zone + ODA + one price per zone" sheets. Only the pickup
+        // zone's row is filled; the origin is the zone of the pickup pincode, else the cheapest (local) zone.
+        const shared = (await readWorkbookRows(file)).map(parsePincodePriceRows).find(Boolean);
+        if (shared) {
+          if (cancelled) return;
+          setUploadedService(shared.service);
+          sessionStorage.setItem('transporter_zone_pincode_data', JSON.stringify(shared.service));
+          const pickup = resolveOriginPincode(formData.pincode, formData.employeeAddress);
+          const originZone = (pickup ? shared.service.find(e => String(e.pincode) === pickup)?.zone : undefined) ?? shared.originGuess;
+          const labels = shared.zones;
+          const matrix = labels.map(from => (from === originZone ? labels.map(to => shared.destinationPrices[to] || 0) : labels.map(() => 0)));
+          try { localStorage.setItem('transporter_zone_rates', JSON.stringify({ labels, matrix })); } catch { /* storage full: user fills rates on the next page */ }
+          return;
+        }
         const buf = await file.arrayBuffer();
         const wb = XLSX.read(buf, { type: 'array' });
         const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -1003,23 +1019,12 @@ export default function SignUpPage() {
     }, 50);
   };
 
-  const guessCategory = (filename: string): 'company_details' | 'charges' | 'zone_data' => {
-    const n = filename.toLowerCase().replace(/[_\-. ]/g, ' ');
-    const companyKw = ['company', 'vendor', 'transporter', 'profile', 'info', 'details', 'contact', 'gst', 'pan', 'kyc', 'overview', 'about'];
-    const chargeKw = ['rate', 'rates', 'charge', 'charges', 'price', 'pricing', 'tariff', 'fuel', 'docket', 'oda', 'rov', 'insurance', 'surcharge', 'fee', 'cost', 'billing'];
-    const zoneKw = ['zone', 'zones', 'pincode', 'pincodes', 'serviceability', 'service', 'coverage', 'matrix', 'area', 'delivery', 'served', 'network'];
-    const score = (kws: string[]) => kws.filter(k => n.includes(k)).length;
-    const s = { company_details: score(companyKw), charges: score(chargeKw), zone_data: score(zoneKw) };
-    const best = (Object.keys(s) as Array<'company_details' | 'charges' | 'zone_data'>).sort((a, b) => s[b] - s[a]);
-    return s[best[0]] > 0 ? best[0] : 'charges';
-  };
-
   const MAX_AI_FILES = 3;
 
   const handleAiFilesAdd = (incoming: FileList | File[]) => {
     const arr = Array.from(incoming);
     const ACCEPTED = new Set(['.xlsx', '.xls', '.csv', '.pdf', '.png', '.jpg', '.jpeg', '.docx', '.doc', '.pptx', '.ppt', '.json', '.tiff', '.bmp', '.webp']);
-    const next: Array<{ file: File; id: string; category: 'company_details' | 'charges' | 'zone_data' }> = [];
+    const next: Array<{ file: File; id: string }> = [];
     let remainingSlots = MAX_AI_FILES - aiFiles.length;
     for (const f of arr) {
       if (remainingSlots <= 0) {
@@ -1035,11 +1040,7 @@ export default function SignUpPage() {
         toast.error(`"${f.name}" is too big — files must be under 10 MB.`);
         continue;
       }
-      next.push({
-        file: f,
-        id: Math.random().toString(36).slice(2),
-        category: guessCategory(f.name)
-      });
+      next.push({ file: f, id: Math.random().toString(36).slice(2) });
       remainingSlots--;
     }
     setAiFiles(prev => [...prev, ...next]);
@@ -1098,11 +1099,11 @@ export default function SignUpPage() {
       for (const item of aiFiles) {
         const fd = new FormData();
         fd.append('files', item.file);
-        fd.append('subfolder', item.category);
+        // No type is sent: one file can hold company info, delivery areas AND prices at once, so the reader decides from the content.
 
         const upRes = await axios.post(`${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/upload`, fd, { headers: authHeaders, signal: controller.signal });
         (upRes.data?.gridfsFiles || []).forEach((g: { id: string }) => uploadedRateFileIds.push(g.id));
-        appendLog(`[OK] Uploaded "${item.file.name}" as [${item.category.replace('_', ' ')}]`);
+        appendLog(`[OK] Uploaded "${item.file.name}"`);
       }
       try { localStorage.setItem('transporter_rate_file_ids', JSON.stringify(uploadedRateFileIds)); } catch { /* storage unavailable: files just won't be listed later */ }
       setAiProgress(50);
@@ -2214,9 +2215,8 @@ export default function SignUpPage() {
       // needs to know to return to signup details, not to /addprice.
       sessionStorage.setItem("transporter_signup_account_type", isAggregator ? 'aggregator' : accountType);
 
-      // Clear draft localStorage items upon success
-      localStorage.removeItem('transporter_onboarding_form_data');
-      localStorage.removeItem('transporter_onboarding_current_step');
+      // The draft (form data + step) is deliberately KEPT here: the signup is not finished until the price step / OTP is done, and
+      // Back from either must reopen the details the user typed, not a blank form. AddPrice's final save and VerifyOtpPage clear it.
       // This manual-flow submit just created the transporter itself — clear
       // any stale 'pending AI creation' flag left over from an earlier,
       // abandoned AI-extraction attempt in this browser. Otherwise AddPrice
@@ -2268,6 +2268,27 @@ export default function SignUpPage() {
   // instead of threaded into the existing currentStep/onboardingMode
   // branching, which stays completely untouched.
   const [addressGateOpen, setAddressGateOpen] = useState(false);
+
+  // The GST already gave us the office address as text; the gate below only exists to get map coordinates. Resolve them quietly
+  // so a transporter whose GST address is fine is never asked for it again. Once per address; never touches address/state/pincode,
+  // and "Edit on map" still lets them refine it.
+  const geocodedAddressRef = useRef('');
+  useEffect(() => {
+    const addr = (formData.address || '').trim();
+    if (addr.length < 10 || formData.lat || geocodedAddressRef.current === addr) return;
+    let cancelled = false;
+    geocodeAddress(addr).then(p => {
+      if (cancelled) return;
+      geocodedAddressRef.current = addr;
+      if (!p) return;
+      setFormData(prev => (prev.lat || (prev.address || '').trim() !== addr ? prev : {
+        ...prev,
+        lat: String(p.lat), lng: String(p.lng), placeId: p.placeId || '',
+        area: prev.area || p.area || '', city: prev.city || p.city || '', formattedAddress: p.formattedAddress || addr,
+      }));
+    }).catch(() => { if (!cancelled) geocodedAddressRef.current = addr; /* best-effort: the gate below still asks if this fails */ });
+    return () => { cancelled = true; };
+  }, [formData.address, formData.lat]);
   const pendingSubmitOverridesRef = useRef<Parameters<typeof submitTransporterData>[0]>(undefined);
 
   const requireAddressThenSubmit = async (overrides?: Parameters<typeof submitTransporterData>[0]) => {
@@ -3327,19 +3348,6 @@ export default function SignUpPage() {
                                 <span className="text-2xs text-slate-400 dark:text-[#6f93b8]">({(gf.file.size / 1024 / 1024).toFixed(2)} MB)</span>
                               </div>
                               <div className="flex items-center gap-2">
-                                <select
-                                  value={gf.category}
-                                  disabled={onboardingMode === 'ai_processing'}
-                                  onChange={e => {
-                                    const cat = e.target.value as any;
-                                    setAiFiles(prev => prev.map(f => f.id === gf.id ? { ...f, category: cat } : f));
-                                  }}
-                                  className="text-xs bg-white dark:bg-[#0d2438] border border-slate-200 dark:border-[#1d3f5c]/80 text-slate-700 dark:text-[#8fb0cf] font-bold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                  <option value="company_details">This is my Company Info</option>
-                                  <option value="charges">This is my Pricing</option>
-                                  <option value="zone_data">This is my Delivery Areas</option>
-                                </select>
                                 <button
                                   type="button"
                                   disabled={onboardingMode === 'ai_processing'}
