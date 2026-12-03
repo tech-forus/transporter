@@ -963,7 +963,7 @@ export default function SignUpPage() {
         // Zone-to-zone rate matrix: this sheet only has a flat Zone -> Price
         // per Kg list (one rate per destination zone), not a full
         // origin/destination matrix — same shape the AI-extraction pipeline
-        // encounters. That price is per destination zone, so it is applied to every origin row.
+        // encounters. Only the pickup (origin) row is filled; the rest is left empty on purpose.
         if (Object.keys(zonePriceMap).length > 0 && parsed.length > 0) {
           // Same zone set/order as the `zones` memo below (derived from the
           // pincode table alone) — the matrix must line up 1:1 with whatever
@@ -971,9 +971,13 @@ export default function SignUpPage() {
           // wrong column. A zone the rate table mentions but that has no
           // pincodes in this file isn't selectable anyway, so it's dropped.
           const allZones = Array.from(new Set(parsed.map(e => e.zone)));
-          // The sheet prices a destination zone only (no origin), so the same price applies from every
-          // origin: fill every row, never leave empty cells (an empty cell breaks the shipper calculator).
-          const matrix = allZones.map(() => allZones.map(to => zonePriceMap[to] || 0));
+          const hubZone = Object.keys(zoneFrequency).sort((a, b) => zoneFrequency[b] - zoneFrequency[a])[0] || allZones[0];
+          // Single-origin sheet: only ONE row is real — the transporter's pickup. Its zone is the zone of the pickup pincode
+          // when that pincode is in the sheet, else the busiest zone. Other rows stay empty and are hidden, never invented.
+          const pickup = resolveOriginPincode(formData.pincode, formData.employeeAddress);
+          const pickupZone = pickup ? parsed.find(e => String(e.pincode) === pickup)?.zone : undefined;
+          const originZone = pickupZone && allZones.includes(pickupZone) ? pickupZone : hubZone;
+          const matrix = allZones.map(from => (from === originZone ? allZones.map(to => zonePriceMap[to] || 0) : allZones.map(() => 0)));
           try {
             localStorage.setItem('transporter_zone_rates', JSON.stringify({ labels: allZones, matrix }));
           } catch (storageErr) {

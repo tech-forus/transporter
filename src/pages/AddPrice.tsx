@@ -43,6 +43,7 @@ import {
   type UploadItem, type ParsedUtsfResult,
 } from "../lib/standaloneUtsfExtraction";
 import { tryParseExcelClientSide, resolveOriginPincode, readWorkbookRows } from "../lib/clientExcelParser";
+import PickupReachCard, { type PickupChoice } from "../components/PickupReachCard";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
 import { useAuth } from "../hooks/useAuth";
 import { Upload, X, CheckCircle2 } from "lucide-react";
@@ -285,6 +286,18 @@ export default function AddPrice() {
   const [isReturningTransporter, setIsReturningTransporter] = useState(false);
   // Office pincode of a signed-in transporter — the origin a single-origin rate sheet is priced from.
   const [originPincode, setOriginPincode] = useState<string | null>(null);
+  // Pickup choice (pincode + collection radius), persisted with the draft so a refresh keeps it. The address pincode is only the default.
+  const [addressPincode, setAddressPincode] = useState<string | null>(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem('transporter_onboarding_form_data') || '{}');
+      return resolveOriginPincode(d.pincode, d.employeeAddress);
+    } catch { return null; }
+  });
+  const [pickup, setPickup] = useState<PickupChoice>(() => {
+    try { const s = JSON.parse(localStorage.getItem('transporter_pickup') || ''); return { pincode: String(s.pincode || ''), radiusKm: Number(s.radiusKm) || 0 }; }
+    catch { return { pincode: '', radiusKm: 0 }; }
+  });
+  useEffect(() => { try { localStorage.setItem('transporter_pickup', JSON.stringify(pickup)); } catch { /* storage blocked */ } }, [pickup]);
   const { user: authUser, loginWithToken } = useAuth();
   // Rates already saved on this account (null when unknown, e.g. mid-signup with no session yet).
   const { hasRates: accountHasRates } = useRateSetup();
@@ -295,7 +308,11 @@ export default function AddPrice() {
         const res = await axios.get(`${API_BASE_URL}/api/transporter/auth/me`, { withCredentials: true });
         if (res.data?.success && res.data.transporter) {
           setIsReturningTransporter(true);
-          setOriginPincode(resolveOriginPincode(res.data.transporter.pincode, res.data.transporter.employeeAddress));
+          const t = res.data.transporter;
+          setOriginPincode(resolveOriginPincode(t.pincode, t.employeeAddress));
+          setAddressPincode(resolveOriginPincode(t.pincode, t.employeeAddress));
+          // Show what was saved before, unless this visit already changed it.
+          setPickup(p => ({ pincode: p.pincode || t.pickupPincode || '', radiusKm: p.radiusKm || Number(t.pickupRadiusKm) || 0 }));
           setTransporterName(prev => prev || res.data.transporter.companyName || '');
         }
       } catch (_) {
@@ -991,9 +1008,10 @@ export default function AddPrice() {
     if (isReturningTransporter) {
       try {
         await axios.put(`${API_BASE_URL}/api/transporter/auth/pricing`, {
-          priceRate: priceRateForSave(priceRate, unitMode), zoneRates: zr, service: zonePincodeData,
+          priceRate: priceRateForSave(priceRate, unitMode), zoneRates: zr, service: zonePincodeData, ...pickupForSave,
         }, { withCredentials: true });
         toast.success('Pricing saved!');
+        localStorage.removeItem('transporter_pickup');
         localStorage.removeItem('transporter_price_rate');
         localStorage.removeItem('transporter_zone_rates');
         localStorage.removeItem('transporter_extracted_price_rate');
@@ -1040,7 +1058,7 @@ export default function AddPrice() {
     // not companyName (company names aren't unique across accounts) — send
     // it along so /addprice finds the right cached payload.
     const signupEmail = sessionStorage.getItem('transporter_signup_email') || '';
-    const payload = { companyName: companyNameForSubmit, priceRate: priceRateForSave(priceRate, unitMode), zoneRates: zr, email: signupEmail };
+    const payload = { companyName: companyNameForSubmit, priceRate: priceRateForSave(priceRate, unitMode), zoneRates: zr, email: signupEmail, ...pickupForSave };
     try {
       await axios.post(`${API_BASE_URL}/api/transporter/auth/addprice`, payload, {
         headers: { Authorization: `Bearer ${token}` },
@@ -1048,6 +1066,7 @@ export default function AddPrice() {
       toast.success("Price configuration saved successfully!");
       // Clear all onboarding cache
       clearPricingDraft(); // price rate, zone rates, extracted rate, and the touched/owner bookkeeping
+      localStorage.removeItem('transporter_pickup');
       localStorage.removeItem('transporter_onboarding_active_route');
       localStorage.removeItem('transporter_onboarding_form_data');
       localStorage.removeItem('transporter_onboarding_current_step');
@@ -1083,6 +1102,20 @@ export default function AddPrice() {
   // A partial extraction (e.g. only one origin zone's rates were found in the
   // source file) must still show the grid so the user can add the rest;
   // ZoneRateMatrix itself hides the all-zero rows by default in that case.
+  // The pickup actually in force: what the user chose, else the pincode from the address.
+  const effectivePickup = pickup.pincode || addressPincode || '';
+  const pickupZone = effectivePickup ? zonePincodeData.find(e => String(e.pincode) === effectivePickup)?.zone ?? null : null;
+  // Changing the pickup moves the single filled row to the new pickup's zone, so the matrix always shows the pickup row.
+  const handlePickupChange = (next: PickupChoice) => {
+    setPickup(next);
+    if (next.pincode === pickup.pincode || next.pincode.length !== 6) return;
+    const zone = zonePincodeData.find(e => String(e.pincode) === next.pincode)?.zone;
+    const to = zone ? zoneLabels.indexOf(zone) : -1;
+    const filled = zoneRates.map((row, i) => (row.some(v => v > 0) ? i : -1)).filter(i => i >= 0);
+    if (to < 0 || filled.length !== 1 || filled[0] === to) return;
+    setZoneRates(zoneRates.map((row, i) => (i === to ? zoneRates[filled[0]] : i === filled[0] ? row.map(() => 0) : row)));
+  };
+  const pickupForSave = { pickupPincode: effectivePickup || undefined, pickupRadiusKm: pickup.radiusKm > 0 ? pickup.radiusKm : undefined };
   const zoneRatesFullyPopulated = zoneRates.length > 0 && zoneRates.every(row => row.some(v => v > 0));
   const zoneRatesPartiallyPopulated = zoneRates.some(row => row.some(v => v > 0)) && !zoneRatesFullyPopulated;
   // At least one zone-rate cell must be filled before Save & Continue is allowed —
@@ -1904,6 +1937,7 @@ export default function AddPrice() {
                 </Card>
               ) : (
                 <Card>
+                  <PickupReachCard addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone} />
                   <div className="mb-2 flex justify-end">
                     <button type="button" onClick={openZonePicker} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700">
                       <MapPin size={13} /> Edit service zones
