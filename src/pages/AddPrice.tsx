@@ -1088,7 +1088,9 @@ export default function AddPrice() {
   // At least one zone-rate cell must be filled before Save & Continue is allowed —
   // an all-zero/empty matrix has no pricing to submit.
   const hasAnyZoneRate = zoneRates.some(row => row.some(v => Number(v) > 0));
-  const skipMatrixStep = wasAiPrefilled && zoneRatesFullyPopulated;
+  // Never skip: the user must always SEE the rates they are about to save. Skipping left a review step with
+  // only a collapsed "Zones added" card, so a complete matrix looked like "no zone rates".
+  const skipMatrixStep = false;
   const stepLabels = skipMatrixStep ? ['Charges', 'Review'] : ['Charges', 'Rates'];
   const lastStep = stepLabels.length - 1;
 
