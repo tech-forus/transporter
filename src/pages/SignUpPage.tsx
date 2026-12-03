@@ -478,7 +478,7 @@ export default function SignUpPage() {
     const mode = localStorage.getItem('transporter_onboarding_mode');
     const isNewSession = new URLSearchParams(window.location.search).get('new_session') === '1';
 
-    if ((mode === 'manual' || mode === 'ai_upload') && !isNewSession) {
+    if (mode && !isNewSession) {
       const saved = localStorage.getItem('transporter_onboarding_form_data');
       if (saved) {
         try {
@@ -914,7 +914,7 @@ export default function SignUpPage() {
 
         const findCol = (pred: (h: string) => boolean) => header.findIndex(h => pred(h.toLowerCase()));
         const pincodeCol = findCol(h => h === 'pincode');
-        const odaCol = findCol(h => h === 'oda');
+        const odaCol = findCol(h => h === 'oda' || h === 'isoda');
         const zoneColIndices = header.reduce<number[]>((acc, h, i) => {
           if (h.toLowerCase() === 'zone') acc.push(i);
           return acc;
@@ -942,8 +942,11 @@ export default function SignUpPage() {
               zoneFrequency[zone] = (zoneFrequency[zone] || 0) + 1;
             }
           }
-          if (rateZoneCol !== -1 && priceCol !== -1) {
-            const rz = String(row[rateZoneCol] ?? '').trim();
+          // Single-table sheet (one "Zone" column + a price per pincode row): the price belongs to
+          // the pincode's own zone, so fall back to that column when there is no separate rate table.
+          const priceZoneCol = rateZoneCol !== -1 ? rateZoneCol : pincodeZoneCol;
+          if (priceZoneCol !== -1 && priceCol !== -1) {
+            const rz = String(row[priceZoneCol] ?? '').trim();
             const price = Number(row[priceCol]);
             if (rz && price > 0) zonePriceMap[rz] = price;
           }
@@ -960,10 +963,7 @@ export default function SignUpPage() {
         // Zone-to-zone rate matrix: this sheet only has a flat Zone -> Price
         // per Kg list (one rate per destination zone), not a full
         // origin/destination matrix — same shape the AI-extraction pipeline
-        // encounters. Fill just the transporter's own hub-zone row (the most
-        // frequent zone among its own pincodes) from that list; the rest is
-        // left for the user to complete, same as the AI path, and AddPrice's
-        // "partially populated" banner will prompt them to fill in the rest.
+        // encounters. That price is per destination zone, so it is applied to every origin row.
         if (Object.keys(zonePriceMap).length > 0 && parsed.length > 0) {
           // Same zone set/order as the `zones` memo below (derived from the
           // pincode table alone) — the matrix must line up 1:1 with whatever
@@ -971,11 +971,9 @@ export default function SignUpPage() {
           // wrong column. A zone the rate table mentions but that has no
           // pincodes in this file isn't selectable anyway, so it's dropped.
           const allZones = Array.from(new Set(parsed.map(e => e.zone)));
-          const hubZone = Object.keys(zoneFrequency).sort((a, b) => zoneFrequency[b] - zoneFrequency[a])[0]
-            || allZones[0];
-          const matrix = allZones.map(from =>
-            from === hubZone ? allZones.map(to => zonePriceMap[to] || 0) : allZones.map(() => 0)
-          );
+          // The sheet prices a destination zone only (no origin), so the same price applies from every
+          // origin: fill every row, never leave empty cells (an empty cell breaks the shipper calculator).
+          const matrix = allZones.map(() => allZones.map(to => zonePriceMap[to] || 0));
           try {
             localStorage.setItem('transporter_zone_rates', JSON.stringify({ labels: allZones, matrix }));
           } catch (storageErr) {
