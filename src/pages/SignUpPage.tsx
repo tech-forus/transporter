@@ -471,12 +471,14 @@ export default function SignUpPage() {
 
   // State Management
   const [formData, setFormData] = useState<IFormData>(() => {
-    // Only restore saved form data when resuming manual mode.
+    // Restore the user's own Page 1 entries when resuming manual OR the AI upload step
+    // (Back from /addprice reloads the iframe in ai_upload; starting blank there wiped the
+    // saved form and AddPrice's Save then failed with "signup details were lost").
     // Never pre-populate with AI data when the user selects Manual explicitly.
     const mode = localStorage.getItem('transporter_onboarding_mode');
     const isNewSession = new URLSearchParams(window.location.search).get('new_session') === '1';
 
-    if (mode === 'manual' && !isNewSession) {
+    if ((mode === 'manual' || mode === 'ai_upload') && !isNewSession) {
       const saved = localStorage.getItem('transporter_onboarding_form_data');
       if (saved) {
         try {
