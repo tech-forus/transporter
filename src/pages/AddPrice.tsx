@@ -195,6 +195,9 @@ function mergePricingInto(prev: PriceRate, p: import('../lib/standaloneUtsfExtra
   if (isBlankCharge(prev.docketCharges.fixed) && p.docketCharges > 0) next.docketCharges = { variable: 0, fixed: p.docketCharges };
   if (isBlankCharge(prev.fuel.variable) && p.fuel > 0) next.fuel = { variable: p.fuel, fixed: 0 };
   if (isBlankCharge(prev.minCharges) && p.minCharges > 0) next.minCharges = { variable: 0, fixed: p.minCharges };
+  if (isBlankCharge(prev.gstPct) && p.gst > 0) next.gstPct = { variable: p.gst, fixed: 0 };
+  // Divisor has a non-zero default (5000), so only replace it while it is still that untouched default.
+  if (p.divisor > 0 && prev.divisor === DEFAULT_PRICE_RATE.divisor) { next.divisor = p.divisor; next.kFactor = p.divisor; }
   if (isBlankCharge(prev.rovCharges) && (p.rovCharges.variable > 0 || p.rovCharges.fixed > 0)) next.rovCharges = p.rovCharges;
   if (isBlankCharge(prev.odaCharges) && (p.odaCharges.variable > 0 || p.odaCharges.fixed > 0)) next.odaCharges = p.odaCharges;
   if (isBlankCharge(prev.handlingCharges) && (p.handlingCharges.variable > 0 || p.handlingCharges.fixed > 0))
@@ -583,6 +586,12 @@ export default function AddPrice() {
             const next = { ...prev };
             (Object.keys(extracted) as Array<keyof PriceRate>).forEach(key => {
               if (!(key in DEFAULT_PRICE_RATE)) return; // ignore fields PriceRate doesn't have (e.g. kFactor)
+              if (key === 'divisor' || key === 'kFactor') {
+                // non-zero default (5000): only replace it while untouched, and keep both fields in step
+                const v = Number(extracted[key]);
+                if (v > 0 && prev.divisor === DEFAULT_PRICE_RATE.divisor) { next.divisor = v; next.kFactor = v; }
+                return;
+              }
               if (isBlank((prev as any)[key])) {
                 (next as any)[key] = extracted[key];
               }
@@ -725,6 +734,7 @@ export default function AddPrice() {
       let anyGstPct: number | null = null;
       let anyPerZoneList = false;
 
+      const assumedZones: string[] = [];
       for (const parsed of allResults) {
         workingPriceRate = mergePricingInto(workingPriceRate, parsed.pricing);
         const zm = mergeZonesInto(workingZoneLabels, workingZoneRates, parsed.zoneLabels, parsed.zoneMatrix);
@@ -733,9 +743,11 @@ export default function AddPrice() {
         workingZonePincodeData = mergeServiceInto(workingZonePincodeData, parsed.service as unknown as ZonePincodeEntry[]);
         for (const f of parsed.sourcedFields) {
           if (f === 'gstPct') continue; // synthetic marker from the client parser, handled separately below
+          if (f === 'gst') { if (parsed.pricing.gst > 0 && !allSourcedFields.includes('gstPct')) allSourcedFields.push('gstPct'); continue; } // extractor's name for the GST row
           if (!allSourcedFields.includes(f)) allSourcedFields.push(f);
         }
         if (parsed.companyName && !anyCompanyName) anyCompanyName = parsed.companyName;
+        for (const z of parsed.assumedZones ?? []) if (!assumedZones.includes(z)) assumedZones.push(z);
         const gst = (parsed as any)._gstPct;
         if (gst != null && anyGstPct == null) anyGstPct = gst;
         if ((parsed as any)._perZoneList) anyPerZoneList = true;
@@ -795,6 +807,9 @@ export default function AddPrice() {
         toast.success('Everything was found in your documents — review and save below.');
       } else {
         toast.success('Documents read — some details are still missing, see below.');
+      }
+      if (assumedZones.length) {
+        toast(`Your documents had no pincode list, so we assumed you serve all of zones ${assumedZones.join(', ')}. Please check this under Edit service zones.`, { duration: 9000 });
       }
       if (anyPerZoneList) {
         toast("Your file lists prices from a single origin, so only that origin's row is filled. Add other origins' rows if you ship from them.", { duration: 7000 });

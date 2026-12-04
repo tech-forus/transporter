@@ -146,6 +146,10 @@ export interface ParsedPricing {
   greenTax: number;
   daccCharges: number;
   miscellanousCharges: number;
+  /** GST % quoted in the document (0 = not stated). */
+  gst: number;
+  /** Volumetric divisor (cm³/kg) only when the document states one (0 = not stated). */
+  divisor: number;
 }
 
 export interface ServiceEntry { pincode: number; isOda: boolean; zone: string; }
@@ -160,6 +164,8 @@ export interface ParsedUtsfResult {
   zoneCount: number;
   totalPincodes: number;
   companyName: string;
+  /** Zones assumed served in full because the documents had no pincode list (empty = not assumed). */
+  assumedZones?: string[];
 }
 
 // Same parsing rules as SignUpPage.tsx's startAiExtraction (UTSF v2.1 shape,
@@ -195,13 +201,15 @@ export function parseUtsfOutput(utsf: any): ParsedUtsfResult {
     greenTax: fromSource('greenTax') ? Number(rawPR.greenTax || 0) : 0,
     daccCharges: fromSource('daccCharges') ? Number(rawPR.daccCharges || 0) : 0,
     miscellanousCharges: fromSource('miscCharges') ? Number(rawPR.miscellanousCharges || rawPR.miscCharges || 0) : 0,
+    gst: fromSource('gst') ? Number(rawPR.gst || rawPR.gstPercent || 0) : 0,
+    divisor: fromSource('divisor') ? Number(rawPR.divisor || rawPR.kFactor || 0) : 0,
   };
 
   const PRICING_RELEVANT_FIELDS = [
     'minWeight', 'docketCharges', 'fuel', 'rovCharges', 'insuranceCharges',
     'odaCharges', 'codCharges', 'prepaidCharges', 'topayCharges',
     'handlingCharges', 'fmCharges', 'appointmentCharges', 'minCharges',
-    'greenTax', 'daccCharges', 'miscCharges',
+    'greenTax', 'daccCharges', 'miscCharges', 'gst', 'divisor',
   ];
   const hasPricingData = sourcedFields.some(f => PRICING_RELEVANT_FIELDS.includes(f));
 
@@ -251,5 +259,5 @@ export function parseUtsfOutput(utsf: any): ParsedUtsfResult {
     ? zoneLabels.map(from => zoneLabels.map(to => utsfZoneRates[from]?.[to] || 0))
     : [];
 
-  return { pricing, sourcedFields, hasPricingData, zoneLabels, zoneMatrix, service, zoneCount, totalPincodes, companyName };
+  return { pricing, sourcedFields, hasPricingData, zoneLabels, zoneMatrix, service, zoneCount, totalPincodes, companyName, assumedZones: Array.isArray(utsf._serviceabilityAssumed?.zones) ? utsf._serviceabilityAssumed.zones : [] };
 }

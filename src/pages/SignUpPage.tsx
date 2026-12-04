@@ -1325,11 +1325,16 @@ export default function SignUpPage() {
           : { variable: 0, fixed: 0, thresholdWeight: 0 },
         fmCharges: fromSource('fmCharges') ? { variable: cv(rawPR.fmCharges, 'v'), fixed: cf(rawPR.fmCharges, 'f') } : { variable: 0, fixed: 0 },
         appointmentCharges: fromSource('appointmentCharges') ? { variable: cv(rawPR.appointmentCharges, 'v'), fixed: cf(rawPR.appointmentCharges, 'f') } : { variable: 0, fixed: 0 },
-        kFactor: 0, // divisor/kFactor is never source-tracked — always schema filler, never real
+        // Divisor only when the document itself stated one (extractor now tracks it as 'divisor'); else 0 = untouched default.
+        // (keys are added only when sourced, so an untouched upload produces exactly the object it did before)
+        ...(fromSource('divisor') ? { divisor: Number(rawPR.divisor || rawPR.kFactor || 0) } : {}),
+        kFactor: fromSource('divisor') ? Number(rawPR.kFactor || rawPR.divisor || 0) : 0,
         minCharges: fromSource('minCharges') ? Number(rawPR.minCharges || 0) : 0,
         greenTax: fromSource('greenTax') ? Number(rawPR.greenTax || 0) : 0,
         daccCharges: fromSource('daccCharges') ? Number(rawPR.daccCharges || 0) : 0,
         miscellanousCharges: fromSource('miscCharges') ? Number(rawPR.miscellanousCharges || rawPR.miscCharges || 0) : 0,
+        // GST % goes straight into the price form's GST row (same key AddPrice uses).
+        ...(fromSource('gst') ? { gstPct: { variable: Number(rawPR.gst || rawPR.gstPercent || 0), fixed: 0 } } : {}),
       };
 
       // Based on what the generator actually found in the source, not on
@@ -1339,7 +1344,7 @@ export default function SignUpPage() {
         'minWeight', 'docketCharges', 'fuel', 'rovCharges', 'insuranceCharges',
         'odaCharges', 'codCharges', 'prepaidCharges', 'topayCharges',
         'handlingCharges', 'fmCharges', 'appointmentCharges', 'minCharges',
-        'greenTax', 'daccCharges', 'miscCharges',
+        'greenTax', 'daccCharges', 'miscCharges', 'gst',
       ];
       const hasPricingData = sourcedFields.some(f => PRICING_RELEVANT_FIELDS.includes(f));
 
@@ -1348,6 +1353,12 @@ export default function SignUpPage() {
         appendLog(`[OK] Pricing schedule extracted — Docket ₹${extractedPR.docketCharges}, Fuel ${extractedPR.fuel}%, Min.Wt ${extractedPR.minWeight}kg`);
       } else {
         appendLog('[INFO] No structured pricing data detected in documents. Manual entry required for charges.');
+      }
+
+      if (Array.isArray(utsf._serviceabilityAssumed?.zones) && utsf._serviceabilityAssumed.zones.length) {
+        const z = utsf._serviceabilityAssumed.zones.join(', ');
+        appendLog(`[WARN] No pincode list found - assumed full coverage of zones ${z}. Please check your service area.`);
+        toast(`No pincode list in your documents, so we assumed you serve all of zones ${z}. Please check this on the next screen.`, { duration: 9000 });
       }
 
       // Zone / serviceability summary
