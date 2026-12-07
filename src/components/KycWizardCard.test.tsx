@@ -61,11 +61,11 @@ describe('KycWizardCard — which steps are shown', () => {
     expect(screen.getByRole('heading', { name: 'Vehicle RC' })).toBeTruthy();
   });
 
-  it('a document that was never uploaded is asked for along with the rejected one', async () => {
+  it('an optional paper (RC / DL) that was never uploaded is NOT asked for again; only the rejected one is', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: null, driverDl: doc('rejected', 'C') });
     render(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByText('Step 1 of 2')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Vehicle RC' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Driver DL' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Vehicle RC' })).toBeNull();
   });
 
   it('the heading says what is going on when only some documents are needed', async () => {

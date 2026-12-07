@@ -94,6 +94,12 @@ const forAggregator = (s: StepDef): StepDef =>
   : s.key === 'driverDl' ? { ...s, optional: true, title: 'Driver DL (optional)', description: 'Only if you have a driver. Otherwise skip: the courier can add driver details on each booking.' }
   : s;
 
+// Every account: the vehicle and driver papers are optional (a carrier can add them later from the profile).
+const forBusiness = (s: StepDef): StepDef =>
+  s.key === 'vehicleRc' ? { ...s, optional: true, description: 'Optional: registration certificate of one vehicle, if you have one. You can add vehicles later from your profile.' }
+  : s.key === 'driverDl' ? { ...s, optional: true, description: "Optional: one driver's license, if you have one. You can add drivers later from your profile." }
+  : s;
+
 const validateFile =(file: File): string | null => {
   if (!ACCEPTED_TYPES.includes(file.type)) return 'Only JPG, PNG, or PDF files are allowed.';
   if (file.size > MAX_FILE_BYTES) return 'File must be 5MB or smaller.';
@@ -163,7 +169,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       .get<{ success: boolean } & KycStatusResponse>(`${API_BASE_URL}/api/transporter/kyc/status`)
       .then(({ data }) => {
         setPriorStatus(data);
-        const base = data.aggregator ? STEPS.map(forAggregator) : STEPS;
+        const base = STEPS.map(data.aggregator ? forAggregator : forBusiness);
         setBaseSteps(base);
         const needed = base.filter((s) => {
           const doc = data.documents?.[s.key];
