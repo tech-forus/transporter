@@ -1,4 +1,4 @@
-// Track a shipment by pasting the AWB / LR number. Tracking is manual (no carrier API): this opens the courier's own tracking
+// Track a shipment by pasting the LR / AWB number. Tracking is manual (no carrier API): this opens the courier's own tracking
 // page. When the courier's page cannot take the number in its address, the number is copied first so it can be pasted there.
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -42,7 +42,7 @@ export default function TrackPage() {
     <div className="max-w-xl mx-auto p-4 sm:p-6 space-y-4">
       <div>
         <h1 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2"><Search size={20} /> Track a shipment</h1>
-        <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Paste the AWB / LR number. We open the courier's own tracking page.</p>
+        <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Paste the LR / AWB number. We open the courier's own tracking page.</p>
       </div>
       <form onSubmit={track} className="space-y-3">
         {lines.length > 0 && (
@@ -53,7 +53,7 @@ export default function TrackPage() {
             </select>
           </label>
         )}
-        <label className="block text-xs font-bold text-slate-600 dark:text-[#8fb0cf]">AWB / LR number
+        <label className="block text-xs font-bold text-slate-600 dark:text-[#8fb0cf]">LR / AWB number
           <input className={input} value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="e.g. 12345678901" autoComplete="off" required />
         </label>
         <button disabled={busy || awb.trim().length < 3} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Track</button>
