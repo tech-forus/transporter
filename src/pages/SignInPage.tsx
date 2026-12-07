@@ -200,7 +200,7 @@ export default function SignInPage() {
             <button type="button" onClick={goToShipperLogin} className="rounded-lg py-2 text-slate-500 dark:text-[#8fb0cf]">
               Shipper
             </button>
-            <button type="button" className="rounded-lg py-2 bg-white dark:bg-[#1d3f5c] text-slate-900 dark:text-white shadow-sm">
+            <button type="button" className="rounded-lg py-2 bg-indigo-600 text-white shadow-sm">
               Transporter
             </button>
           </div>
