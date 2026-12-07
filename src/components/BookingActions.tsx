@@ -51,7 +51,7 @@ export default function BookingActions({ booking, onChanged, readOnly, initialKi
     catch (e) { toast.error(msg(e, 'Could not save. Please try again.')); }
     finally { setBusy(false); }
   };
-  const saveLr = () => run(() => (booking.lrNumber ? axios.patch(`${base}/lr`, { lr }) : axios.post(`${base}/lr`, { lr })), booking.lrNumber ? 'AWB corrected. The shipper has been told.' : 'AWB saved. The shipper has been told.');
+  const saveLr = () => run(() => (booking.lrNumber ? axios.patch(`${base}/lr`, { lr }) : axios.post(`${base}/lr`, { lr })), booking.lrNumber ? 'LR / AWB corrected. The shipper has been told.' : 'LR / AWB saved. The shipper has been told.');
   const markDelivered = () => run(() => axios.post(`${base}/delivered`), 'Marked delivered.');
   const upload = async () => {
     if (!picked) return;
@@ -77,7 +77,7 @@ export default function BookingActions({ booking, onChanged, readOnly, initialKi
           <div className="flex flex-wrap gap-2">
             <input id={`lr-${booking._id}`} className={`${field} min-w-[200px] flex-1`} value={lr} onChange={(e) => setLr(e.target.value)} maxLength={30} autoComplete="off" placeholder="e.g. 12345678901" />
             {/* Solid until an AWB exists; after that, correcting it is the exception and "Mark delivered" is the next step. */}
-            <button type="button" className={booking.lrNumber ? outline : solid} disabled={busy || lr.trim().length < 4} onClick={saveLr}>{booking.lrNumber ? 'Correct AWB' : 'Save AWB'}</button>
+            <button type="button" className={booking.lrNumber ? outline : solid} disabled={busy || lr.trim().length < 4} onClick={saveLr}>{booking.lrNumber ? 'Correct LR / AWB' : 'Save LR / AWB'}</button>
             {booking.lrNumber && <button type="button" className={solid} disabled={busy} onClick={markDelivered}>Mark delivered</button>}
           </div>
         </div>

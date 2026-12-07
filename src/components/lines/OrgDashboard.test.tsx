@@ -32,7 +32,7 @@ describe('OrgDashboard', () => {
     await waitFor(() => expect(screen.getByText('BK-ABC')).toBeTruthy());
     const row = screen.getByText('BK-ABC').closest('li') as HTMLElement;
     expect(row.textContent).toContain('Delhivery (Shipshopy)');
-    expect(row.textContent).toContain('Waiting for AWB');
+    expect(row.textContent).toContain('Waiting for LR / AWB');
     expect(row.textContent).toContain('30 h');
     expect(row.textContent).toContain('Deepak');
   });

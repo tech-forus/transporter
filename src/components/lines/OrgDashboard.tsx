@@ -12,7 +12,7 @@ interface Data {
 }
 
 export const STAGE_LABEL: Record<Stage, string> = {
-  pendingAccept: 'Waiting to accept', awaitingLr: 'Waiting for AWB', inTransit: 'In transit', awaitingPod: 'Waiting for POD', done: 'Done', closed: 'Declined / cancelled',
+  pendingAccept: 'Waiting to accept', awaitingLr: 'Waiting for LR / AWB', inTransit: 'In transit', awaitingPod: 'Waiting for POD', done: 'Done', closed: 'Declined / cancelled',
 };
 const TILES: Stage[] = ['pendingAccept', 'awaitingLr', 'inTransit', 'awaitingPod', 'done'];
 const TONE: Record<Stage, string> = { pendingAccept: 'text-amber-700', awaitingLr: 'text-amber-700', inTransit: 'text-blue-700', awaitingPod: 'text-amber-700', done: 'text-emerald-700', closed: 'text-slate-500' };

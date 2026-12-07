@@ -697,7 +697,7 @@ const stageOf = (b: Booking): Stage => {
 };
 const STAGE_TABS: { key: Stage; label: string; action: boolean; hint: string }[] = [
   { key: 'pendingAccept', label: 'Needs reply', action: true, hint: 'Nobody has answered yet: confirm or decline.' },
-  { key: 'awaitingLr', label: 'Needs AWB', action: true, hint: 'Accepted: add the LR / AWB number when the courier picks it up.' },
+  { key: 'awaitingLr', label: 'Needs LR / AWB', action: true, hint: 'Accepted: add the LR / AWB number when the courier picks it up.' },
   { key: 'inTransit', label: 'In transit', action: false, hint: 'Picked up and on the way.' },
   { key: 'awaitingPod', label: 'Needs POD', action: true, hint: 'Delivered: send the proof of delivery (POD).' },
   { key: 'closed', label: 'Declined / cancelled', action: false, hint: 'Declined by the courier or cancelled by the shipper.' },
@@ -1251,7 +1251,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     <div className="relative min-w-[240px] flex-1">
                       <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by booking ID, AWB, shipper, phone or pincode..." aria-label="Search bookings"
+                      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by booking ID, LR / AWB, shipper, phone or pincode..." aria-label="Search bookings"
                         className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm shadow-sm placeholder-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white" />
                     </div>
                     {linesMode && couriers.length > 1 && (

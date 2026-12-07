@@ -18,7 +18,7 @@ describe('BookingActions', () => {
     const onChanged = vi.fn();
     render(<BookingActions booking={base} onChanged={onChanged} />);
     fireEvent.change(screen.getByLabelText(/LR \/ AWB/i), { target: { value: 'dl12345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /save awb/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save lr \/ awb/i }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringContaining('/api/bookings/b1/portal/lr'), { lr: 'dl12345678' }));
     expect(onChanged).toHaveBeenCalled();
   });
@@ -27,7 +27,7 @@ describe('BookingActions', () => {
     render(<BookingActions booking={{ ...base, shipmentStatus: 'picked_up', lrNumber: 'DL12345678' }} onChanged={() => {}} />);
     expect((screen.getByLabelText(/LR \/ AWB/i) as HTMLInputElement).value).toBe('DL12345678');
     fireEvent.change(screen.getByLabelText(/LR \/ AWB/i), { target: { value: 'DL99999999' } });
-    fireEvent.click(screen.getByRole('button', { name: /correct awb/i }));
+    fireEvent.click(screen.getByRole('button', { name: /correct lr \/ awb/i }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringContaining('/portal/lr'), { lr: 'DL99999999' }));
     fireEvent.click(screen.getByRole('button', { name: /mark delivered/i }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringContaining('/portal/delivered')));
@@ -62,7 +62,7 @@ describe('BookingActions', () => {
     post.mockRejectedValueOnce({ response: { data: { message: 'Another team member accepted this booking.' } } });
     render(<BookingActions booking={base} onChanged={() => {}} />);
     fireEvent.change(screen.getByLabelText(/LR \/ AWB/i), { target: { value: 'DL12345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /save awb/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save lr \/ awb/i }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Another team member accepted this booking.'));
   });
 });
