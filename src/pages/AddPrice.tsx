@@ -1740,6 +1740,34 @@ export default function AddPrice() {
           </motion.div>
         )}
 
+        {/* How to fill the rates: two equal choices, always visible (the separate upload screen is skipped whenever a
+            rates draft already exists on this device, so on its own it could flash and vanish). */}
+        {isReturningTransporter && (
+          <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="How do you want to add your rates?">
+            {([
+              { key: 'ai', on: wasAiPrefilled, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: 'Upload your rate card (PDF, Excel or photo). We read the charges and zones.', onClick: openUploadScreen },
+              { key: 'manual', on: !wasAiPrefilled, icon: <FileText size={16} />, title: 'Enter manually', text: 'Type your charges and pick the areas you serve.', onClick: () => {} },
+            ] as const).map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                role="radio"
+                aria-checked={o.on}
+                onClick={o.onClick}
+                className={`flex items-start gap-3 rounded-xl border px-4 py-2.5 text-left transition-colors ${o.on ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500 dark:bg-blue-900/20' : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/40 dark:border-[#1d3f5c] dark:bg-[#0d2438]'}`}
+              >
+                <span className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${o.on ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-600 dark:bg-blue-900/30'}`}>{o.icon}</span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-white">
+                    {o.title}{o.on && <CheckCircle2 size={14} className="text-blue-600" />}
+                  </span>
+                  <span className="block text-xs text-slate-500 dark:text-[#8fb0cf]">{o.text}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <form id="addPriceForm" onSubmit={handleSubmit} className="space-y-2">
 
           {/* Step 1: Unified Price Configuration Table */}
