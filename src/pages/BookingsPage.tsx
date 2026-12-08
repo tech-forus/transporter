@@ -14,7 +14,7 @@ import toast from 'react-hot-toast';
 import {
   RefreshCw, ChevronDown, MoreHorizontal, Trash2, Mail, Phone,
   CheckCircle2, XCircle, ThumbsUp, Bell, Eye, X,
-  ArrowRight, AlertTriangle, Download, Search, FileText,
+  ArrowRight, Download, Search, FileText,
   Hourglass, Truck, PackageCheck, Layers, ScanLine, Copy,
 } from 'lucide-react';
 import { useRateSetup } from '../hooks/useRateSetup';
@@ -26,7 +26,7 @@ import AggregatorBanner from '../components/lines/AggregatorBanner';
 import { API_BASE_URL } from '../config/apiConfig';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
 import { useModalIframePin } from '../hooks/useModalIframePin';
-import { useKyc } from '../components/KycGate';
+import { useKyc, useClaimKycBanner } from '../components/KycGate';
 
 axios.defaults.withCredentials = true;
 
@@ -873,6 +873,9 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   // the physically visible screen, which is what made "View Details" open a
   // popup the user had to scroll far down to actually see.
   const { kycDone, openKyc } = useKyc();
+  // Bookings shows KYC in its own Finish-setup card, so the gate's strip stays hidden here (not in the aggregator's lines view).
+  useClaimKycBanner(!linesMode);
+  const needsRates = needsSetup && !publicEligible;
   const modalPin = useModalIframePin(!!viewingBooking || !!filesBooking || !!declining);
 
   const setAckStatus = async (bookingId: string, status: 'acknowledged' | 'confirmed' | 'declined', reason?: string) => {
@@ -1037,16 +1040,28 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
         {/* Quiet one-line card in the page's own look (white card, amber dot), not the loud blue banner. */}
         {!linesMode && <GoPublicCard strip />}
         {!linesMode && isAggregator && <div className="mb-5"><AggregatorBanner /></div>}
-        {!linesMode && needsSetup && !publicEligible && (
-          <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 dark:bg-blue-900/20 px-4 py-3">
-            <AlertTriangle size={20} className="flex-none text-blue-600 dark:text-blue-300" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-blue-800 dark:text-white">Add your rates to start receiving bookings</p>
-              <p className="text-xs text-blue-700 dark:text-blue-300">Shippers can't see or book you until your rates are set up.</p>
-            </div>
-            <Link to={setupPath} className="inline-flex flex-none items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 transition-colors">
-              Set up rates <ArrowRight size={14} />
-            </Link>
+        {/* One "Finish setup" card for everything a new carrier still owes: rates and KYC, each one row, one button. */}
+        {!linesMode && (needsRates || !kycDone) && (
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 dark:border-indigo-900/40 dark:bg-indigo-900/20">
+            <p className="px-4 pt-3 text-sm font-bold text-slate-800 dark:text-white">Finish setup to get bookings</p>
+            <ul className="divide-y divide-indigo-100 dark:divide-indigo-900/40">
+              {needsRates && (
+                <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                  <p className="min-w-0 text-sm text-slate-700 dark:text-[#cfe0f0]"><b>Add your rates</b> <span className="text-slate-500 dark:text-[#8fb0cf]">· shippers can't see or book you until they're set.</span></p>
+                  <Link to={setupPath} className="inline-flex flex-none items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                    Add rates <ArrowRight size={14} />
+                  </Link>
+                </li>
+              )}
+              {!kycDone && (
+                <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                  <p className="min-w-0 text-sm text-slate-700 dark:text-[#cfe0f0]"><b>Finish KYC</b> <span className="text-slate-500 dark:text-[#8fb0cf]">· Aadhaar or PAN, a live selfie and a few photos. Needed to accept bookings.</span></p>
+                  <button type="button" onClick={openKyc} className={`inline-flex flex-none items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold ${needsRates ? 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
+                    Start KYC
+                  </button>
+                </li>
+              )}
+            </ul>
           </div>
         )}
 
@@ -1067,7 +1082,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
             </button>
           </div>
         ) : bookings.length === 0 ? (
-          <div className="text-center py-16 px-4 border-2 border-dashed border-slate-200 dark:border-[#1d3f5c] rounded-2xl bg-white dark:bg-[#0d2438]">
+          <div className="text-center py-10 px-4 border-2 border-dashed border-slate-200 dark:border-[#1d3f5c] rounded-2xl bg-white dark:bg-[#0d2438]">
             <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto mb-3">
               <Bell size={20} />
             </div>
@@ -1075,9 +1090,9 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
             <p className="text-sm text-slate-400 dark:text-[#6f93b8] mt-1 max-w-sm mx-auto">
               {linesMode ? 'When a shipper books one of your couriers, it shows up here and you can confirm it, decline it and send the AWB.' : 'When a shipper books you directly, it will show up here. Keep your rates up to date so shippers can find and book you.'}
             </p>
-            {!linesMode && (
+            {!linesMode && !needsSetup && (
               <Link to={ratesLink} className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/40 rounded-xl hover:bg-blue-100 transition-colors">
-                {needsSetup ? 'Set up my rates' : 'Review my lane rates'} <ArrowRight size={14} />
+                Review my lane rates <ArrowRight size={14} />
               </Link>
             )}
           </div>

@@ -56,6 +56,9 @@ interface AddressLocationPickerProps {
   // an unprompted location request would be a surprising side effect of
   // just opening a form, not something the user asked for by arriving here.
   autoRequestLocation?: boolean;
+  // Where to open the map when nothing is pinned yet (e.g. "110020, Delhi, India"). Only moves the view and biases
+  // search; it never sets a location for the user.
+  areaHint?: string;
 }
 
 const DEFAULT_CENTER = { lat: 28.6139, lng: 77.209 }; // New Delhi — generic India fallback
@@ -86,6 +89,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
   initialSearchAddress,
   onResolvedRegion,
   autoRequestLocation = true,
+  areaHint,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -109,6 +113,8 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
   const hasLocation = value.lat != null && value.lng != null;
   // Read by runSearch (memoized once) so it always biases to the latest pin.
   const pinnedRef = useRef(value);
+  // Map view centre from areaHint: search bias only, until the user pins something.
+  const hintCenterRef = useRef<{ lat: number; lng: number } | null>(null);
   pinnedRef.current = value;
 
   const applyResolvedPlace = useCallback((place: ResolvedPlace) => {
@@ -200,6 +206,24 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSearchAddress]);
 
+  // ---- Open on the user's own area instead of all of India ----
+  useEffect(() => {
+    if (!mapReady || !areaHint?.trim() || initialSearchAddress?.trim() || value.lat) return;
+    let cancelled = false;
+    geocodeAddress(areaHint)
+      .then((place) => {
+        if (cancelled || !place || pinnedRef.current.lat || !mapRef.current || !markerRef.current) return;
+        const pos = { lat: place.lat, lng: place.lng };
+        hintCenterRef.current = pos;
+        mapRef.current.setCenter(pos);
+        mapRef.current.setZoom(14);
+        markerRef.current.setPosition(pos);
+      })
+      .catch(() => { /* keep the default view */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, areaHint]);
+
   // ---- Search-as-you-type (client-side Places Autocomplete) ----
   const runSearch = useCallback((query: string) => {
     if (query.trim().length < 3 || !placesLibRef.current) {
@@ -215,7 +239,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
     searchPlaces(placesLibRef.current, {
       input: query,
       sessionToken: sessionTokenRef.current,
-      bias: pinned.lat != null && pinned.lng != null ? { lat: pinned.lat, lng: pinned.lng } : null,
+      bias: pinned.lat != null && pinned.lng != null ? { lat: pinned.lat, lng: pinned.lng } : hintCenterRef.current,
     })
       .then((mapped: PlaceSuggestion[]) => {
         setSuggestions(mapped);

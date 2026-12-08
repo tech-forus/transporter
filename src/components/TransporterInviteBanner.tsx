@@ -42,9 +42,9 @@ const TransporterInviteBanner: React.FC = () => {
 
   return (
     <>
-      <div className="mx-auto mb-2 mt-1 flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 text-sm text-slate-700">
+      <div className="mx-auto mb-2 mt-1 flex max-w-[880px] flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2 text-sm text-slate-700">
         <span><b className="text-slate-900">{inviter}</b> invited you to join FreightCompare.</span>
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">
+        <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-50">
           <Mail size={14} /> View invitation
         </button>
       </div>

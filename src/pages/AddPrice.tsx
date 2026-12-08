@@ -1297,7 +1297,7 @@ export default function AddPrice() {
     { key: 'kyc', label: 'KYC documents', status: 'todo', hint: 'Next, after you save' },
   ];
   const withPanel = (content: React.ReactNode) => (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start lg:gap-4">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_240px] lg:items-start lg:gap-4">
       <div className="min-w-0">{content}</div>
       <SetupProgressPanel steps={setupSteps} className="hidden lg:block" />
     </div>

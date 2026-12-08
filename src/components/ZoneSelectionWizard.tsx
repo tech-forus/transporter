@@ -234,7 +234,8 @@ const ZoneSelectionWizard: React.FC<ZoneSelectionWizardProps> = ({
         const base = import.meta.env.BASE_URL || '/';
         const res = await fetch(`${base}pincodes.json`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data: RawPincodeEntry[] = await res.json();
+        // pincodes.json carries ~30 placeholder rows (100003, 110000, 500000…): no real PIN starts "10" or ends "000".
+        const data: RawPincodeEntry[] = (await res.json()).filter((e: RawPincodeEntry) => /^\d{6}$/.test(String(e.pincode)) && !/^10|000$/.test(String(e.pincode)));
         if (cancelled) return;
 
         // Build index + region→city→pincodes hierarchy
@@ -947,7 +948,7 @@ const ZoneSelectionWizard: React.FC<ZoneSelectionWizardProps> = ({
                 state={regionSelectionState}
                 onClick={() => toggleAllZonesInRegion(regionSelectionState !== 'all')}
               />
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              <span className="text-xs font-bold text-slate-700">
                 Zones ({filteredZones.length})
               </span>
             </div>
@@ -1000,8 +1001,10 @@ const ZoneSelectionWizard: React.FC<ZoneSelectionWizardProps> = ({
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] text-slate-400 font-medium">
-                          {zoneData.cities.length} Cities • {totalInZone} Pincodes
+                        {/* A zone code means nothing to a new user: name its biggest cities. */}
+                        <span className="text-[11px] text-slate-500 font-medium truncate">
+                          {[...zoneData.cities].sort((a, b) => b.pincodes.length - a.pincodes.length).slice(0, 2).map((c) => titleCase(c.city)).join(', ')}
+                          {zoneData.cities.length > 2 ? ` +${zoneData.cities.length - 2} more` : ''} · {totalInZone} pincodes
                         </span>
                       </div>
                     </div>
@@ -1033,7 +1036,7 @@ const ZoneSelectionWizard: React.FC<ZoneSelectionWizardProps> = ({
                   state={zoneSelectionState}
                   onClick={() => toggleAllCitiesInZone(zoneSelectionState !== 'all')}
                 />
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                <span className="text-xs font-bold text-slate-700">
                   Cities ({activeFilteredZoneData?.cities.length || 0})
                 </span>
               </div>
@@ -1101,10 +1104,10 @@ const ZoneSelectionWizard: React.FC<ZoneSelectionWizardProps> = ({
                       />
                       <div className="flex flex-col min-w-0">
                         <span className="text-sm font-semibold text-slate-700 truncate">
-                          {cityData.city}
+                          {titleCase(cityData.city)}
                         </span>
                         <span className="text-[10px] text-slate-400 truncate">
-                          {cityData.state} • {totalInCity} Pincodes
+                          {titleCase(cityData.state)} · {totalInCity} pincodes
                         </span>
                       </div>
                     </div>
@@ -1136,13 +1139,13 @@ const ZoneSelectionWizard: React.FC<ZoneSelectionWizardProps> = ({
                   state={citySelectionState}
                   onClick={() => toggleAllPincodesInCity(citySelectionState !== 'all')}
                 />
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                <span className="text-xs font-bold text-slate-700">
                   Pincodes ({activeCityData?.pincodes.length || 0})
                 </span>
               </div>
               {activeCityData && (
                 <span className="text-[10px] bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded-md truncate max-w-[120px] shrink-0">
-                  {activeCityData.city}
+                  {titleCase(activeCityData.city)}
                 </span>
               )}
             </div>

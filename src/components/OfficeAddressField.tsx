@@ -43,8 +43,8 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
   return (
     <>
       <div className="w-full">
-        <label className="block text-[12px] font-medium text-slate-600 dark:text-[#8fb0cf] mb-1.5">
-          Office Address
+        <label className="block text-[13px] font-medium text-slate-600 dark:text-[#8fb0cf] mb-1.5">
+          Office address <span className="font-normal text-stone-400">(from GST)</span>
         </label>
         <button
           type="button"
@@ -52,7 +52,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
           className="group flex w-full items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-left transition-colors hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
         >
           <MapPin size={16} className="flex-none text-stone-400" />
-          <span className={`min-w-0 flex-1 text-[13px] leading-snug ${shown ? 'text-slate-900' : 'text-stone-400'}`}>
+          <span title={shown || undefined} className={`min-w-0 flex-1 truncate text-[13px] leading-snug ${shown ? 'text-slate-900' : 'text-stone-400'}`}>
             {shown || 'Add your office address'}
           </span>
           {confirmed ? (
@@ -65,9 +65,6 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
             </span>
           )}
         </button>
-        {!confirmed && shown && (
-          <p className="mt-1 text-[10.5px] text-stone-400">From your GST. Tap to check it on the map or change it.</p>
-        )}
       </div>
 
       {open && (
@@ -79,7 +76,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
               <X size={18} />
             </button>
-            <h3 id="office-address-title" className="text-lg font-bold text-slate-800">Confirm Your Office Location</h3>
+            <h3 id="office-address-title" className="text-lg font-bold text-slate-800">Confirm your office location</h3>
             <p className="mb-4 mt-1 text-sm text-slate-500">Search, drag the pin, or use your location. Then add your flat or unit number.</p>
 
             <AddressLocationPicker

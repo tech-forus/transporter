@@ -29,9 +29,9 @@ const SetupProgressPanel: React.FC<{ steps: SetupStep[]; className?: string }> =
 
   return (
     <aside className={`rounded-2xl border border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] shadow-sm ${className}`}>
-      <div className="flex items-center gap-3 border-b border-slate-100 dark:border-[#1d3f5c] px-4 py-4">
-        <div className="relative h-14 w-14 flex-none">
-          <svg viewBox="0 0 56 56" className="h-14 w-14 -rotate-90">
+      <div className="flex items-center gap-3 border-b border-slate-100 dark:border-[#1d3f5c] px-3 py-3">
+        <div className="relative h-11 w-11 flex-none">
+          <svg viewBox="0 0 56 56" className="h-11 w-11 -rotate-90">
             <circle cx="28" cy="28" r={r} fill="none" strokeWidth="5" className="stroke-slate-200 dark:stroke-[#1d3f5c]" />
             <circle
               cx="28" cy="28" r={r} fill="none" strokeWidth="5" strokeLinecap="round"
@@ -39,7 +39,7 @@ const SetupProgressPanel: React.FC<{ steps: SetupStep[]; className?: string }> =
               strokeDasharray={circ} strokeDashoffset={circ * (1 - pct / 100)}
             />
           </svg>
-          <span className="absolute inset-0 flex items-center justify-center text-xs font-black tabular-nums text-slate-800 dark:text-white">{pct}%</span>
+          <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black tabular-nums text-slate-800 dark:text-white">{pct}%</span>
         </div>
         <div>
           <p className="text-base font-black text-slate-900 dark:text-white">Your setup</p>
@@ -53,12 +53,12 @@ const SetupProgressPanel: React.FC<{ steps: SetupStep[]; className?: string }> =
           const body = (
             <>
               <span
-                className={`flex h-9 w-9 flex-none items-center justify-center rounded-full text-sm font-black transition-colors
+                className={`flex h-7 w-7 flex-none items-center justify-center rounded-full text-xs font-black transition-colors
                   ${s.status === 'done' ? 'bg-emerald-500 text-white'
-                    : s.status === 'current' ? 'bg-blue-600 text-white ring-4 ring-blue-100 dark:ring-blue-900/40'
+                    : s.status === 'current' ? 'bg-blue-600 text-white ring-2 ring-blue-100 dark:ring-blue-900/40'
                     : 'bg-slate-100 dark:bg-[#08141f] text-slate-400 dark:text-[#6f93b8]'}`}
               >
-                {s.status === 'done' ? <Check size={16} /> : i + 1}
+                {s.status === 'done' ? <Check size={14} /> : i + 1}
               </span>
               <span className="min-w-0 text-left">
                 <span className={`block text-sm font-bold ${s.status === 'todo' ? 'text-slate-500 dark:text-[#8fb0cf]' : 'text-slate-900 dark:text-white'}`}>{s.label}</span>
@@ -71,11 +71,11 @@ const SetupProgressPanel: React.FC<{ steps: SetupStep[]; className?: string }> =
           return (
             <li key={s.key}>
               {clickable ? (
-                <button type="button" onClick={s.onClick} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
+                <button type="button" onClick={s.onClick} className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
                   {body}
                 </button>
               ) : (
-                <div className="flex items-center gap-3 px-2 py-2.5">{body}</div>
+                <div className="flex items-center gap-2.5 px-2 py-1.5">{body}</div>
               )}
             </li>
           );

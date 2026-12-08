@@ -628,7 +628,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
             <div>
               <p className="text-[11px] font-semibold text-amber-600 uppercase tracking-wide mb-1">Step 2 of 2</p>
               <label className="block text-sm font-semibold text-slate-800 mb-2">
-                Confirm Your Office Location <span className="text-red-500">*</span>
+                Confirm your office location <span className="text-red-500">*</span>
               </label>
               {confirmGstAddress ? (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">

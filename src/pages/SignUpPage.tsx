@@ -25,6 +25,7 @@ import AddressLocationPicker, { type AddressLocationValue } from '../components/
 import { geocodeAddress } from '../services/geoApi';
 import { IS_WEB } from '../config/host';
 import OfficeAddressField from '../components/OfficeAddressField';
+import { useModalIframePin } from '../hooks/useModalIframePin';
 import { clearPricingDraft } from '../utils/pricingDraft';
 import { resolveOriginPincode, readWorkbookRows } from '../lib/clientExcelParser';
 import { parsePincodePriceRows } from '../lib/pincodePriceSheet';
@@ -121,7 +122,7 @@ const InputField: React.FC<InputFieldProps> = ({ id, label, icon, error, require
 
   return (
     <div className="w-full">
-      <label htmlFor={id} className="block text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
+      <label htmlFor={id} className="block text-[13px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
         {label}
       </label>
       <div className="relative">
@@ -221,7 +222,7 @@ const NetworkMultiSelect: React.FC<NetworkMultiSelectProps> = ({ id, label, icon
 
   return (
     <div className="w-full relative" ref={rootRef}>
-      <label htmlFor={id} className="block text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
+      <label htmlFor={id} className="block text-[13px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
         {label}
       </label>
       <button
@@ -535,7 +536,8 @@ export default function SignUpPage() {
 
   // Pre-checked by default — unticking blocks "Next". Clicking "Terms & Conditions"
   // opens TermsModal; never a forced full-page gate.
-  const [termsAccepted, setTermsAccepted] = useState(true);
+  // Terms are agreed by continuing (notice above the button), so this stays true; kept for the submit guard.
+  const termsAccepted = true;
   const [termsModalOpen, setTermsModalOpen] = useState(false);
 
   // Critical-fields safety net: companyName/address/stateName are backend-required
@@ -1532,6 +1534,7 @@ export default function SignUpPage() {
   // instead of threaded into the existing currentStep/onboardingMode
   // branching, which stays completely untouched.
   const [addressGateOpen, setAddressGateOpen] = useState(false);
+  const addressGatePin = useModalIframePin(addressGateOpen);
 
   // The GST already gave us the office address as text; the gate below only exists to get map coordinates. Resolve them quietly
   // so a transporter whose GST address is fine is never asked for it again. Once per address; never touches address/state/pincode,
@@ -1790,6 +1793,12 @@ export default function SignUpPage() {
     <InputField id="companyContactName" label="Contact person name" icon={<User size={16} />} value={formData.companyContactName} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('phone')} error={touched.companyContactName ? errors.companyContactName : undefined} required />
   );
 
+  // Inside the website the parent router owns /transporter/login; standalone it is this app's route.
+  const goToSignin = () => {
+    if (window !== window.parent) window.parent.postMessage({ type: 'navigate_to_signin' }, '*');
+    else navigate('/transporter-signin');
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#08141f]/70 py-2 sm:py-3">
       <div className="mx-auto px-2 sm:px-4 md:px-6 w-full max-w-[96%] space-y-2">
@@ -1802,41 +1811,37 @@ export default function SignUpPage() {
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
-              className="max-w-7xl mx-auto"
+              className="max-w-[880px] mx-auto"
             >
               <div className="bg-white dark:bg-[#0d2438] shadow-2xl rounded-2xl overflow-hidden">
                 {/* Thin accent strip replaces the old orange branding panel (bg-amber-500 follows the chosen accent). */}
                 <div className="h-1.5 bg-amber-500" />
 
-                <div className="p-4 sm:p-5 flex flex-col">
-                  <div className="mb-3">
-                    {/* Heading (left) / step indicator (right). Sign-up is Business only:
-                        the Individual entry was removed; existing Individual accounts keep working. */}
-                    <div className="flex items-center justify-between gap-3 flex-wrap">
-                      <h2 className="text-xl font-bold text-slate-800 dark:text-white flex-shrink-0">
+                <div className="p-4 sm:p-6 flex flex-col">
+                  {/* Title with the Transporter | Aggregator switch inline; one helper line under it. */}
+                  <div className="mb-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white">
                         Create your transporter account
                       </h2>
-                      {/* An aggregator submits straight from this page, so it has no later steps to show. */}
-                      {/* Company details is the only screen before OTP now; progress after it is AddPrice's "Your setup". */}
-                    </div>
-
-                    {accountType === 'business' && (
-                      <div className="mt-3 rounded-xl border border-stone-200 dark:border-[#1d3f5c] bg-stone-50 dark:bg-white/5 p-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf]">We are a</p>
-                          <div className="inline-flex rounded-lg border border-stone-200 dark:border-[#1d3f5c] bg-white dark:bg-white/5 p-0.5" role="radiogroup" aria-label="Transporter or aggregator">
+                      {accountType === 'business' && (
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <span className="text-[13px] font-medium text-stone-600 dark:text-[#8fb0cf]">We are a</span>
+                          <div className="inline-flex rounded-lg border border-stone-200 dark:border-[#1d3f5c] bg-stone-50 dark:bg-white/5 p-0.5" role="radiogroup" aria-label="Transporter or aggregator">
                             {([['transporter', 'Transporter'], ['aggregator', 'Aggregator']] as const).map(([v, label]) => (
                               <button key={v} type="button" role="radio" aria-checked={orgType === v} onClick={() => chooseOrgType(v)}
-                                className={`px-3 py-1 text-[12px] font-semibold rounded-md transition-colors ${orgType === v ? 'bg-amber-500 text-white shadow' : 'text-stone-500 dark:text-[#8fb0cf]'}`}>{label}</button>
+                                className={`px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors ${orgType === v ? 'bg-amber-500 text-white shadow' : 'text-stone-500 dark:text-[#8fb0cf] hover:text-stone-700'}`}>{label}</button>
                             ))}
                           </div>
                         </div>
-                        <p className="mt-1.5 text-[11px] text-stone-500 dark:text-[#8fb0cf]">
-                          {orgType === 'aggregator'
-                            ? 'You sell several couriers: tick them below, each gets its own login and rates.'
-                            : 'A transporter runs its own vehicles or network and uploads its own rates.'}
-                        </p>
-                      </div>
+                      )}
+                    </div>
+                    {accountType === 'business' && (
+                      <p className="mt-0.5 text-sm text-stone-500 dark:text-[#8fb0cf]">
+                        {orgType === 'aggregator'
+                          ? 'You sell several couriers: pick them below, each gets its own login and rates.'
+                          : 'You run your own vehicles or network. Enter your GST and we\'ll fill the rest.'}
+                      </p>
                     )}
                   </div>
 
@@ -1872,9 +1877,11 @@ export default function SignUpPage() {
                             by the GST lookup (gstLookup effect below sets formData.pincode
                             from data.pincode directly), with a regex-extraction fallback from
                             the address text if the lookup ever omits it (see effect below). */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 items-start">
+                        {/* Transporter: GST | Company · Contact | Phone · Office address · E-mail | Password.
+                            Aggregator: GST | Company · Couriers you sell · Contact | Phone · Office address · E-mail | Password. */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 items-start">
                           <div className="w-full">
-                            <label htmlFor="gstNo" className="block text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
+                            <label htmlFor="gstNo" className="block text-[13px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
                               GST number
                             </label>
                             <div className="relative">
@@ -1915,7 +1922,7 @@ export default function SignUpPage() {
                             )}
                             {gstTaken && (
                               <p className="mt-1 rounded-md bg-red-50 border border-red-200 px-2 py-1 text-[11.5px] font-semibold text-red-700">
-                                This GST number is already registered. <a href="/transporter-signin" className="underline">Sign in instead</a>
+                                This GST number is already registered. <button type="button" onClick={goToSignin} className="underline">Log in instead</button>
                               </p>
                             )}
                             {gstLookup.successMessage && !gstTaken && (
@@ -1945,8 +1952,8 @@ export default function SignUpPage() {
                           {/* Third slot: an aggregator's "Couriers you sell" (required, checked in handleNextStep).
                               A transporter isn't asked its network on sign-up any more: it stays at the
                               default ['independent'] and is editable later. Its slot goes to Contact person. */}
-                          {isAggregator ? (
-                          <div className="w-full">
+                          {isAggregator && (
+                          <div className="w-full sm:col-span-2">
                             <NetworkMultiSelect
                               id="networks"
                               label="Couriers you sell"
@@ -1979,14 +1986,48 @@ export default function SignUpPage() {
                               )}
                             </AnimatePresence>
                           </div>
-                          ) : contactPersonField}
+                          )}
+                          {contactPersonField}
+                          {/* Phone, with WhatsApp as a tick under it (same number by default). */}
+                          <div className="w-full">
+                            <InputField id="phone" label="Phone number" icon={<span className="text-[13px] font-medium text-stone-500 dark:text-[#8fb0cf]">+91</span>} type="tel" maxLength={10} placeholder="10-digit mobile number" value={formData.phone} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext(sameAsPhone ? 'email' : 'whatsapp')(e); handleBackspaceToPrev('companyContactName')(e); }} error={touched.phone ? errors.phone : undefined} required />
+                            <label htmlFor="sameAsPhone" className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#8fb0cf] cursor-pointer w-fit select-none">
+                              <input
+                                type="checkbox"
+                                id="sameAsPhone"
+                                checked={sameAsPhone}
+                                onChange={(e) => setSameAsPhone(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded border-slate-300 dark:border-[#1d3f5c] text-amber-500 focus:ring-amber-400 cursor-pointer"
+                              />
+                              <WhatsAppIcon size={13} /> WhatsApp is on this number
+                            </label>
+                            {/* Shown only when unticked; while ticked the effect above mirrors phone into it. */}
+                            {!sameAsPhone && (
+                              <div className="mt-1.5">
+                                <InputField
+                                  id="whatsapp"
+                                  label="WhatsApp number"
+                                  icon={<WhatsAppIcon size={16} />}
+                                  type="tel"
+                                  maxLength={10}
+                                  placeholder="10-digit WhatsApp number"
+                                  value={formData.whatsapp}
+                                  onChange={handleFormChange}
+                                  onBlur={handleBlur}
+                                  onKeyDown={(e) => { handleEnterToNext('email')(e); handleBackspaceToPrev('phone')(e); }}
+                                  error={touched.whatsapp ? errors.whatsapp : undefined}
+                                  required
+                                />
+                              </div>
+                            )}
+                          </div>
                           {/* Office address — additive, read-only view of the GST address that opens the
                               map picker on click. Reads formData.address but never writes it (or state/
                               pincode), so the GST lookup/autofill above is untouched; it only fills the
                               structured location fields the final "Confirm Your Office Location" gate
                               uses, and confirming here makes that gate skip itself. */}
                           {(gstLookup.status === 'success' || gstLookup.status === 'partial' || !!formData.address) && (
-                            <div className="sm:col-span-2 lg:col-span-3">
+                            <div className="sm:col-span-2">
                               <OfficeAddressField
                                 gstAddress={formData.address || ''}
                                 value={{
@@ -2015,45 +2056,9 @@ export default function SignUpPage() {
                               />
                             </div>
                           )}
-                          {/* One grid for the whole form: GST, Company, Contact (or an aggregator's couriers) /
-                              address once found / Phone, WhatsApp, Email / Password. Fleet size, pincodes served,
-                              network, logo and employee details moved out of sign-up (all editable on Profile). */}
-                          {isAggregator && contactPersonField}
-                          <InputField id="phone" label="Phone number" icon={<span className="text-[13px] font-medium text-stone-500 dark:text-[#8fb0cf]">+91</span>} type="tel" maxLength={10} placeholder="10-digit mobile number" value={formData.phone} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext(sameAsPhone ? 'email' : 'whatsapp')(e); handleBackspaceToPrev('companyContactName')(e); }} error={touched.phone ? errors.phone : undefined} required />
+                          <InputField id="email" label="E-mail" icon={<Mail size={16} />} type="email" placeholder="you@company.com" value={formData.email} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext('password')(e); handleBackspaceToPrev(sameAsPhone ? 'phone' : 'whatsapp')(e); }} error={touched.email ? errors.email : undefined} required />
                           <div className="w-full">
-                            {/* Hidden while "same as phone" is ticked: the effect above mirrors phone into it. */}
-                            {!sameAsPhone && (
-                            <InputField
-                              id="whatsapp"
-                              label="WhatsApp number"
-                              icon={<WhatsAppIcon size={16} />}
-                              type="tel"
-                              maxLength={10}
-                              placeholder="10-digit WhatsApp number"
-                              value={formData.whatsapp}
-                              onChange={handleFormChange}
-                              onBlur={handleBlur}
-                              onKeyDown={(e) => { handleEnterToNext('email')(e); handleBackspaceToPrev('phone')(e); }}
-                              error={touched.whatsapp ? errors.whatsapp : undefined}
-                              required
-                            />
-                            )}
-                            <label htmlFor="sameAsPhone" className={`${sameAsPhone ? 'sm:mt-[30px]' : 'mt-1.5'} flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#8fb0cf] cursor-pointer w-fit`}>
-                              <input
-                                type="checkbox"
-                                id="sameAsPhone"
-                                checked={sameAsPhone}
-                                onChange={(e) => setSameAsPhone(e.target.checked)}
-                                className="h-3.5 w-3.5 rounded border-slate-300 dark:border-[#1d3f5c] text-amber-500 focus:ring-amber-400 cursor-pointer"
-                              />
-                              <WhatsAppIcon size={14} /> WhatsApp is the same as phone number
-                            </label>
-                          </div>
-
-                          <InputField id="email" label="Email address" icon={<Mail size={16} />} type="email" value={formData.email} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext('password')(e); handleBackspaceToPrev(sameAsPhone ? 'phone' : 'whatsapp')(e); }} error={touched.email ? errors.email : undefined} required />
-                          <div className="w-full">
-                            <InputField id="password" label="Set password" icon={<KeyRound size={16} />} type="password" maxLength={30} value={formData.password} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext()} error={touched.password ? errors.password : undefined} required />
-                            {!(touched.password && errors.password) && <p className="mt-1 text-[11px] text-stone-400 dark:text-[#6f93b8]">6 to 30 characters</p>}
+                            <InputField id="password" label="Password" icon={<KeyRound size={16} />} type="password" maxLength={30} placeholder="6 to 30 characters" value={formData.password} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext()} error={touched.password ? errors.password : undefined} required />
                           </div>
                         </div>
                       </>
@@ -2113,7 +2118,11 @@ export default function SignUpPage() {
                       </>
                     )}
 
-                    <div className="pt-2">
+                    <p className="pt-1 text-xs text-stone-500 dark:text-[#8fb0cf]">
+                      By continuing you agree to the{' '}
+                      <button type="button" onClick={() => setTermsModalOpen(true)} className="text-amber-600 hover:underline font-semibold">terms and conditions</button>.
+                    </p>
+                    <div>
                       <button type="submit" disabled={!termsAccepted || checkingAvailability} className="w-full h-11 inline-flex items-center justify-center gap-2 bg-amber-500 text-white text-[14px] font-semibold rounded-[9px] hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500">
                         {checkingAvailability ? 'Checking…' : <>Continue <ArrowRight size={16} /></>}
                       </button>
@@ -2124,41 +2133,23 @@ export default function SignUpPage() {
                         <div className="w-full border-t border-slate-200" />
                       </div>
                       <div className="relative flex justify-center text-xs">
-                        <span className="bg-white px-3 text-slate-400 font-medium">OR</span>
+                        <span className="bg-white dark:bg-[#0d2438] px-3 text-slate-400 font-medium">OR</span>
                       </div>
                     </div>
 
-                    <div className="flex justify-center">
+                    {/* Google's button has a fixed pixel width: never wider than the phone's card, or it doesn't draw. */}
+                    <div className="flex justify-center min-h-[40px]">
                       <GoogleLogin
                         onSuccess={handleGoogleSignupSuccess}
                         onError={() => toast.error('Google sign-in failed. Please try again.')}
                         text="signup_with"
                         shape="rectangular"
-                        width="336"
+                        width={String(Math.max(200, Math.min(320, (typeof window !== 'undefined' ? window.innerWidth : 400) - 72)))}
                       />
                     </div>
-
-                    {/* T&C — placed below Continue per earlier request */}
-                    <div>
-                      <label htmlFor="termsAccepted" className="flex items-start gap-2 py-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          id="termsAccepted"
-                          checked={termsAccepted}
-                          onChange={(e) => setTermsAccepted(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 rounded border-stone-300 dark:border-[#1d3f5c] text-amber-500 focus:ring-amber-400 cursor-pointer"
-                        />
-                        <span className="text-[12.5px] text-stone-500 dark:text-[#8fb0cf] leading-snug py-0.5">
-                          I agree to the{' '}
-                          <button type="button" onClick={() => setTermsModalOpen(true)} className="text-amber-600 hover:underline font-semibold">
-                            terms and conditions
-                          </button>
-                        </span>
-                      </label>
-                      {!termsAccepted && (
-                        <p className="-mt-1 text-xs text-red-500">You must accept the Terms &amp; Conditions to continue.</p>
-                      )}
-                    </div>
+                    <p className="text-center text-xs text-stone-500 dark:text-[#8fb0cf]">
+                      Already have an account? <button type="button" onClick={goToSignin} className="font-semibold text-amber-600 hover:underline">Log in</button>
+                    </p>
                   </form>
                 </div>
               </div>
@@ -2270,18 +2261,19 @@ export default function SignUpPage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto"
+            style={addressGatePin}
           >
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 my-8"
+              className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 sm:p-6 my-4 sm:my-8"
             >
-              <h3 className="text-lg font-bold text-slate-800">Confirm Your Office Location</h3>
+              <h3 className="text-lg font-bold text-slate-800">Confirm your office location</h3>
               <p className="text-sm text-slate-500 mt-1 mb-4">
-                One last required detail — pinpoint your office so pickups get routed right.
+                Google couldn't place your GST address exactly. Search your office or drag the pin: pickups are routed here.
               </p>
 
               <AddressLocationPicker
@@ -2296,7 +2288,11 @@ export default function SignUpPage() {
                   placeId: formData.placeId || null,
                   formattedAddress: formData.formattedAddress || '',
                 }}
-                initialSearchAddress={accountType === 'business' ? (formData.address || '') : ''}
+                // This gate opens because the GST address geocodes outside its own pincode, so re-using that address (or the
+                // browser's GPS, which is wherever the user sits, not the office) would start on the wrong place.
+                // Open on the GST pincode with nothing pinned; "Use my current location" stays one click away.
+                areaHint={accountType === 'business' && formData.pincode ? [formData.pincode, formData.stateName, 'India'].filter(Boolean).join(', ') : undefined}
+                autoRequestLocation={accountType !== 'business'}
                 onChange={(v: AddressLocationValue) => {
                   setFormData(prev => ({
                     ...prev,
