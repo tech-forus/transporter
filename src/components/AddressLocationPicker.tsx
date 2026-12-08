@@ -152,10 +152,13 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
         placesLibRef.current = g.maps.places;
         sessionTokenRef.current = new g.maps.places.AutocompleteSessionToken();
 
-        const center = value.lat && value.lng ? { lat: value.lat, lng: value.lng } : DEFAULT_CENTER;
+        // Latest value, not the mount-time one: the GST-address lookup often resolves before the map script loads,
+        // and reading the stale `value` opened the map on all of India with the address already filled.
+        const cur = pinnedRef.current;
+        const center = cur.lat && cur.lng ? { lat: cur.lat, lng: cur.lng } : DEFAULT_CENTER;
         const map = new g.maps.Map(mapContainerRef.current, {
           center,
-          zoom: value.lat && value.lng ? 17 : 5,
+          zoom: cur.lat && cur.lng ? 17 : 5,
           streetViewControl: false,
           mapTypeControl: false,
           fullscreenControl: false,
@@ -522,7 +525,10 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
   }, []);
 
   return (
-    <div className="space-y-3">
+    // Two columns from md up: search + map on the left, the address fields on the right (fits a laptop screen without
+    // scrolling); stacked on phones.
+    <div className="grid gap-3 md:grid-cols-2 md:gap-5 md:items-start">
+      <div className="min-w-0 space-y-3">
       <div className="relative">
         <div className="relative">
           <span className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400">
@@ -580,7 +586,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
         Use my current location
       </button>
 
-      <div className="relative w-full h-56 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+      <div className="relative w-full h-56 md:h-64 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
         <div ref={mapContainerRef} className="w-full h-full" />
         {!mapReady && !mapError && (
           <div className="absolute inset-0 flex items-center justify-center">
@@ -599,13 +605,18 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
         )}
       </div>
       <p className="text-[11px] text-slate-400">Tap or drag the pin to fine-tune the exact location.</p>
+      </div>
 
+      <div className="min-w-0">
+      {!hasLocation && (
+        <p className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-400">Search your address or drop the pin: the address fields appear here.</p>
+      )}
       {hasLocation && (
-        <div className="space-y-2 pt-1 border-t border-slate-100">
+        <div className="space-y-2 pt-1 border-t border-slate-100 md:border-t-0 md:pt-0">
           {value.formattedAddress && (
             <p className="text-xs text-slate-500">{value.formattedAddress}</p>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-3">
             <div>
               <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
                 Flat / House No.{!IS_WEB && <span className="text-red-500"> *</span>}
@@ -662,6 +673,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       <LocationPermissionModal
         open={permModalOpen}

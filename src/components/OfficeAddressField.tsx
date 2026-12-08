@@ -72,7 +72,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
           onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="office-address-title" className="relative my-8 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="office-address-title" className="relative my-8 w-full max-w-md md:max-w-3xl rounded-2xl bg-white p-6 shadow-2xl">
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
               <X size={18} />
             </button>
@@ -100,7 +100,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
               </button>
             </div>
             {!isLocationConfirmed(draft) && (
-              <p className="mt-2 text-center text-[11px] text-slate-400">Pin your location and add a flat or unit number to save.</p>
+              <p className="mt-2 text-center text-[11px] text-slate-400">{IS_WEB ? 'Pin your location to save.' : 'Pin your location and add a flat or unit number to save.'}</p>
             )}
           </div>
         </div>

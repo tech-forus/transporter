@@ -2264,7 +2264,7 @@ export default function SignUpPage() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 sm:p-6 my-4 sm:my-8"
+              className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md md:max-w-3xl p-5 sm:p-6 my-4 sm:my-8"
             >
               <h3 className="text-lg font-bold text-slate-800">Confirm your office location</h3>
               <p className="text-sm text-slate-500 mt-1 mb-4">

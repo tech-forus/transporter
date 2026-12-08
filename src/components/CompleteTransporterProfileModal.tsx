@@ -437,7 +437,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.25, ease: 'easeOut' }}
-        className={`bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden ${IS_WEB ? 'm-auto' : 'my-8'}`}
+        className={`bg-white rounded-2xl shadow-2xl ${modalStep === 'address' && !confirmGstAddress ? 'max-w-xl md:max-w-3xl' : 'max-w-xl'} w-full overflow-hidden ${IS_WEB ? 'm-auto' : 'my-8'}`}
       >
         <div className="h-1.5 bg-amber-500" />
         <div className="p-6 sm:p-8">
