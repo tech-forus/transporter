@@ -1,0 +1,105 @@
+// What the AI read of a carrier document (UTSF `contract`, written by the extractor's DeepSeek step) beyond the
+// plain charge boxes: "min Rs X or Y%" ROV, per-kg-with-minimum ODA, optional extras, terms and the items the
+// user must confirm. The price form has no inputs for these, so they ride along in the draft unchanged and are
+// saved as-is with PUT /auth/pricing (the backend schema already stores them). Shared by sign-up and Add price.
+
+export type ReviewItem = { field: string; quote: string; reason: string };
+
+type TypedPct = { combine?: 'max'; basis?: 'invoice' | 'freight'; fixed: number };
+
+export interface ContractExtras {
+  rov?: TypedPct;
+  /** COD / to-pay "Y% of invoice, minimum Rs X". */
+  cod?: TypedPct;
+  topay?: TypedPct;
+  /** Heavier weight bands, keyed by the same zones as the zone rates. */
+  weightSlabs?: Array<{ fromKg: number; toKg?: number; zoneRates: Record<string, Record<string, number>> }>;
+  oda?: { type: 'per_kg_minimum' | 'per_shipment'; perKg?: number; minimum?: number };
+  surcharges?: Array<Record<string, unknown>>;
+  terms?: Record<string, unknown>;
+  originZones?: string[];
+  review: ReviewItem[];
+}
+
+const FORMULAS = new Set(['FLAT', 'PER_KG', 'PER_BOX', 'MAX_FLAT_PKG']);
+
+export function readContractExtras(utsf: any): ContractExtras {
+  const pr = utsf?.pricing?.priceRate || {};
+  const c = utsf?.contract || {};
+  const out: ContractExtras = { review: [] };
+
+  // Same gate as the plain boxes: a charge counts only when the extractor marked it as read from the document.
+  const src = utsf?._chargeFieldsFromSource;
+  const fromDoc = (k: string) => !Array.isArray(src) || src.includes(k);
+  for (const [key, name] of [['rovCharges', 'rov'], ['codCharges', 'cod'], ['topayCharges', 'topay']] as const) {
+    const c = fromDoc(key) ? pr[key] || {} : {};
+    if (c.combine === 'max' || c.basis) {
+      out[name] = { ...(c.combine === 'max' ? { combine: 'max' as const } : {}), ...(c.basis ? { basis: c.basis } : {}), fixed: Number(c.f ?? c.fixed ?? 0) };
+    }
+  }
+  const oda = fromDoc('odaCharges') ? pr.odaCharges || {} : {};
+  if (oda.type === 'per_kg_minimum' || oda.type === 'per_shipment') {
+    out.oda = { type: oda.type, perKg: Number(oda.perKg || 0), minimum: Number(oda.minimum || 0) };
+  }
+
+  const surcharges = (Array.isArray(c.surcharges) ? c.surcharges : [])
+    .filter((s: any) => s && FORMULAS.has(s.formula) && Number(s.value) > 0)
+    .map((s: any, i: number) => ({
+      key: (String(s.key || s.name || `extra_${i + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `extra_${i + 1}`).slice(0, 40),
+      name: String(s.name || s.key),
+      formula: s.formula,
+      value: Number(s.value),
+      ...(s.value2 != null ? { value2: Number(s.value2) } : {}),
+      optional: s.optional !== false,
+      taxable: true,
+      order: i + 1,
+      ...(s.note ? { note: String(s.note) } : {}),
+    }));
+  if (surcharges.length) out.surcharges = surcharges;
+
+  // Transit days and the ex-origin limit are keyed by the carrier's zone names, so they are kept only when the
+  // extractor also mapped those zones to pincodes (contract.service); otherwise they would match no calculator zone.
+  const mapped = Array.isArray(c.service) && c.service.length > 0;
+  const { transitDays: _skip, ...terms } = c.terms || {};
+  if (mapped && c.transitDays && Object.keys(c.transitDays).length) (terms as any).transitDays = c.transitDays;
+  if (mapped && Array.isArray(c.originZones) && c.originZones.length) out.originZones = c.originZones.map(String);
+  if (mapped && Array.isArray(c.weightSlabs) && c.weightSlabs.length) {
+    out.weightSlabs = c.weightSlabs;
+    out.review.push({ field: 'weight slabs', quote: c.weightSlabs.map((b: any) => `from ${b.fromKg} kg${b.toKg != null ? ` to ${b.toKg} kg` : ''}`).join('; '),
+      reason: 'heavier shipments are priced at the band rates from your document (the table here shows the lightest band). Please check them.' });
+  }
+  if (mapped && c.unzoned?.count) out.review.push({ field: 'service area', quote: `${c.unzoned.count} pincodes in your list`, reason: 'their delivery hub is in no zone of your quotation, so they are not priced. Add them to a zone if you deliver there.' });
+  const notInQuote = [...(c.unsupported || []), ...(c.outOfScope || [])].map((x: any) => `${x.what}: ${x.quote}`);
+  const cleanTerms = Object.fromEntries(Object.entries({ ...terms, ...(notInQuote.length ? { notInQuote } : {}) })
+    .filter(([, v]) => v != null && !(Array.isArray(v) && v.length === 0) && v !== ''));
+  if (Object.keys(cleanTerms).length) out.terms = cleanTerms;
+
+  out.review.unshift(...(Array.isArray(c.uncertain) ? c.uncertain : [])
+    .filter((u: any) => u && u.field)
+    .map((u: any) => ({ field: String(u.field), quote: String(u.quote || ''), reason: String(u.reason || '') })));
+  return out;
+}
+
+/** Apply the extras onto an extracted price-rate draft (the shape both upload paths store for the price form). */
+export function withContractExtras<T extends Record<string, any>>(draft: T, x: ContractExtras): T {
+  const next: any = { ...draft };
+  if (x.rov) next.rovCharges = { ...(next.rovCharges || {}), ...x.rov };
+  if (x.cod) next.codCharges = { ...(next.codCharges || {}), ...x.cod };
+  if (x.topay) next.topayCharges = { ...(next.topayCharges || {}), ...x.topay };
+  if (x.weightSlabs) next.weightSlabs = x.weightSlabs;
+  if (x.oda) next.odaCharges = { ...x.oda, variable: 0, fixed: 0 };
+  if (x.surcharges) next.surcharges = x.surcharges;
+  if (x.terms) next.terms = x.terms;
+  if (x.originZones) next.originZones = x.originZones;
+  return next;
+}
+
+export const REVIEW_STORAGE_KEY = 'transporter_extraction_review';
+
+/** One-line text for a typed ODA charge, e.g. "₹8/kg, minimum ₹800". */
+export function describeOda(oda: any): string | null {
+  if (!oda || typeof oda !== 'object') return null;
+  if (oda.type === 'per_kg_minimum') return `₹${oda.perKg}/kg, minimum ₹${oda.minimum}`;
+  if (oda.type === 'per_shipment') return `₹${oda.minimum || oda.fixedAmount || 0} per shipment`;
+  return null;
+}

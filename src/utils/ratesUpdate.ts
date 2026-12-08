@@ -1,12 +1,15 @@
 // An UPDATED rate sheet turned into a preview. The sheet is read with the same readers the sign-up uses; this decides what would change:
 //   * a value the sheet states replaces the one on file (it is an update, unlike sign-up where only blanks are filled);
 //   * a blank or zero in the sheet never erases what you have;
-//   * only zone-to-zone rates between zones you already serve are updated (the sheet's pincodes are not part of this update);
+//   * only zone-to-zone rates between zones you already serve are updated (the sheet's pincodes are not part of this update), except
+//     zones that arrive with their pincodes (a pincode + price sheet, or the carrier's own zones mapped by the document reader);
+//   * the AI read's extras (min-or-% ROV, per-kg ODA, extra charges, terms, ex-origin limit) replace the ones on file;
 //   * a rate above the editor's limit is skipped, like the editor itself refuses it.
 // Pure: nothing is saved here and the inputs are never changed.
 import type { ParsedUtsfResult } from '../lib/standaloneUtsfExtraction';
 import type { DiffItem } from '../components/ReconfirmModal';
 import type { PincodePriceSheet } from '../lib/pincodePriceSheet';
+import { withContractExtras } from '../lib/contractExtras';
 
 type Rate = Record<string, any>;
 type Zones = Record<string, Record<string, number>>;
@@ -70,9 +73,23 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
   const known = new Set(Object.keys(zoneRates));
   const skipped = { newZones: [] as string[], overLimit: 0, pincodes: 0 };
 
+  const service: PincodePriceSheet['service'] = [];
+  const serviceZones = new Set<string>();
+  const extrasNotes: string[] = [];
   for (const sheet of sheets) {
     Object.assign(priceRate, chargePatch(sheet));
-    skipped.pincodes += sheet.service?.length || 0;
+    // What the AI read beyond the plain boxes (min-or-% ROV, per-kg ODA, optional extras, terms, ex-origin limit): replaced as a whole.
+    if (sheet.extras) {
+      Object.assign(priceRate, withContractExtras(priceRate, sheet.extras));
+      if (sheet.extras.surcharges?.length) extrasNotes.push(`Extra charges: ${sheet.extras.surcharges.map((x) => String(x.name)).join(', ')}`);
+      if (sheet.extras.terms) extrasNotes.push('Terms (transit days, payment, liability) from your document');
+      if (sheet.extras.originZones?.length) extrasNotes.push(`Quotes only from: ${sheet.extras.originZones.join(', ')}`);
+    }
+    if (sheet.carrierZones) {
+      // The quote's own zones came with their pincodes: they are part of the update, like a pincode + price sheet.
+      service.push(...sheet.service);
+      sheet.zoneLabels.forEach((z) => { known.add(z); serviceZones.add(z); });
+    } else skipped.pincodes += sheet.service?.length || 0;
     sheet.zoneLabels.forEach((from, i) => sheet.zoneLabels.forEach((to, j) => {
       const v = sheet.zoneMatrix[i]?.[j] || 0;
       if (!(v > 0)) return;
@@ -86,8 +103,6 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
   }
 
   // A pincode + price sheet: its zones arrive WITH their pincodes, so they are part of the update; its prices fill one row of the table.
-  const service: PincodePriceSheet['service'] = [];
-  const serviceZones = new Set<string>();
   for (const ps of options.pincodePrices || []) {
     const origin = options.originZone && ps.zones.includes(options.originZone) ? options.originZone : ps.originGuess;
     service.push(...ps.service);
@@ -102,10 +117,12 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
 
   const diff: DiffItem[] = [];
   for (const key of Object.keys(priceRate)) {
+    if (key === 'surcharges' || key === 'terms' || key === 'originZones') continue; // not numbers: listed in extrasNotes
     const before = current.priceRate?.[key];
     const after = priceRate[key];
     if (after && typeof after === 'object') {
       for (const sub of new Set([...Object.keys(before || {}), ...Object.keys(after)])) {
+        if (typeof after[sub] === 'string' || typeof before?.[sub] === 'string') continue; // e.g. ODA type / ROV basis: the numbers show the change
         if (!same(before?.[sub], after[sub])) diff.push({ path: `priceRate.${key}.${sub}`, label: chargeLabel(key, sub), from: Number(before?.[sub]) || 0, to: Number(after[sub]) || 0 });
       }
     } else if (!same(before, after)) diff.push({ path: `priceRate.${key}`, label: chargeLabel(key), from: Number(before) || 0, to: Number(after) || 0 });
@@ -119,5 +136,5 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
   // Stable order for the preview: charges first, then lanes.
   diff.sort((a, b) => Number(a.path.startsWith('zoneRates')) - Number(b.path.startsWith('zoneRates')));
   const coverage = { pincodes: service.length, zones: serviceZones.size };
-  return { priceRate, zoneRates, diff, skipped, service, coverage, changed: diff.length > 0 || service.length > 0 };
+  return { priceRate, zoneRates, diff, skipped, service, coverage, extrasNotes, changed: diff.length > 0 || service.length > 0 || extrasNotes.length > 0 };
 }

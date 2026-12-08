@@ -5,6 +5,8 @@ export interface DiffItem { path: string; from: unknown; to: unknown; label?: st
 // "priceRate.fuel" -> "Charge: fuel"; "zoneRates.N1.S1" -> "Zone rate: N1 → S1";
 // "lanes.110020-400001-tata ace.price" -> "Lane 110020 → 400001 (tata ace): price"
 export function prettyDiffPath(p: string): string {
+  const band = p.match(/^priceRate\.weightSlabs\.(\d+)\.(?:zoneRates\.(.+)|(\w+))$/);
+  if (band) return `Weight band ${Number(band[1]) + 1}: ${band[2] ? `zone rate ${band[2].replace(/\./g, ' → ')}` : band[3] === 'fromKg' ? 'starts at (kg)' : 'ends at (kg)'}`;
   if (p.startsWith('priceRate.')) return `Charge: ${p.slice('priceRate.'.length).replace(/\./g, ' · ')}`;
   if (p.startsWith('zoneRates.')) return `Zone rate: ${p.slice('zoneRates.'.length).replace(/\./g, ' → ')}`;
   if (p.startsWith('lanes.')) {

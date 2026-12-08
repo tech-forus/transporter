@@ -16,6 +16,7 @@
 // docs... tell them which space they lack in."
 import axios from 'axios';
 import { API_BASE_URL } from '../config/apiConfig';
+import { readContractExtras, type ContractExtras } from './contractExtras';
 
 export const ACCEPTED_EXTENSIONS = new Set([
   '.xlsx', '.xls', '.csv', '.pdf', '.png', '.jpg', '.jpeg',
@@ -49,11 +50,19 @@ export interface UploadItem {
 // already-logged-in transporter (see AddPrice.tsx's isReturningTransporter
 // gate), whose session lives in the httpOnly transporterAuthToken cookie,
 // not a readable js-cookie value.
+// Identity / KYC papers (Aadhaar, PAN, GST certificate, cheque...) carry no rates: they are never sent to the document reader or its AI.
+// KYC has its own upload. Matched on the file name; a rate card is never named like these.
+const KYC_NAME = /aadh?a+r|\bpan\b(?! ?india)|gst ?(registration|reg|certificate|cert)|certificate|cheque|passport|voter|driving ?licen|\bkyc\b|\bphoto ?id\b/i;
+export const isKycDocument = (name: string) => KYC_NAME.test(name.replace(/[_\-.]+/g, ' '));
+
 export async function runUtsfExtraction(
-  files: UploadItem[],
+  allFiles: UploadItem[],
   workspaceNameHint: string,
   onLog: (line: string) => void,
 ): Promise<any> {
+  const files = allFiles.filter(f => !isKycDocument(f.file.name));
+  for (const f of allFiles) if (!files.includes(f)) onLog(`[SKIP] "${f.file.name}" looks like an ID/KYC document — not read for rates. Upload it under KYC instead.`);
+  if (!files.length) throw new Error('These look like ID/KYC documents. Please upload your rate card or quotation here, and KYC papers under KYC.');
   const id = (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
@@ -166,6 +175,10 @@ export interface ParsedUtsfResult {
   companyName: string;
   /** Zones assumed served in full because the documents had no pincode list (empty = not assumed). */
   assumedZones?: string[];
+  /** AI read beyond the charge boxes: min-or-% ROV, typed ODA, extras, terms, items to check. */
+  extras?: ContractExtras;
+  /** Zones are the carrier's own, mapped to pincodes by the extractor: they arrive with their pincodes, like a pincode + price sheet. */
+  carrierZones?: boolean;
 }
 
 // Same parsing rules as SignUpPage.tsx's startAiExtraction (UTSF v2.1 shape,
@@ -259,5 +272,21 @@ export function parseUtsfOutput(utsf: any): ParsedUtsfResult {
     ? zoneLabels.map(from => zoneLabels.map(to => utsfZoneRates[from]?.[to] || 0))
     : [];
 
-  return { pricing, sourcedFields, hasPricingData, zoneLabels, zoneMatrix, service, zoneCount, totalPincodes, companyName, assumedZones: Array.isArray(utsf._serviceabilityAssumed?.zones) ? utsf._serviceabilityAssumed.zones : [] };
+  const extras = readContractExtras(utsf);
+  const base = { pricing, sourcedFields, hasPricingData, companyName, extras, assumedZones: Array.isArray(utsf._serviceabilityAssumed?.zones) ? utsf._serviceabilityAssumed.zones : [] };
+  // The quote's own zones mapped to pincodes by the extractor (hub/state of each pincode): these are what the carrier prices by,
+  // so they replace the standard-zone guess, the same shape a "pincode + zone + price" sheet gives.
+  const cz = carrierZones(utsf);
+  if (cz) return { ...base, ...cz, zoneCount: cz.zoneLabels.length, totalPincodes: cz.service.length, assumedZones: [], carrierZones: true };
+  return { ...base, zoneLabels, zoneMatrix, service, zoneCount, totalPincodes };
+}
+
+/** utsf.contract.service ([[pincode, zone, isOda]]) + zoneRates keyed by the carrier's zones, or null when absent. */
+function carrierZones(utsf: any): Pick<ParsedUtsfResult, 'zoneLabels' | 'zoneMatrix' | 'service'> | null {
+  const c = utsf?.contract;
+  if (!Array.isArray(c?.service) || !c.service.length || !c.zoneRates) return null;
+  const service: ServiceEntry[] = c.service.map(([pincode, zone, isOda]: [number, string, boolean]) => ({ pincode: Number(pincode), zone: String(zone), isOda: !!isOda }));
+  const zoneLabels = [...new Set([...Object.keys(c.zoneRates), ...service.map(s => s.zone)])];
+  const zoneMatrix = zoneLabels.map(from => zoneLabels.map(to => Number(c.zoneRates[from]?.[to]) || 0));
+  return { zoneLabels, zoneMatrix, service };
 }

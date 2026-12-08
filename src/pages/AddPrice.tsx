@@ -45,6 +45,7 @@ import {
 import { tryParseExcelClientSide, resolveOriginPincode, readWorkbookRows } from "../lib/clientExcelParser";
 import PickupReachCard, { type PickupChoice } from "../components/PickupReachCard";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
+import { withContractExtras, describeOda, REVIEW_STORAGE_KEY, type ReviewItem } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
 import { Upload, X, CheckCircle2 } from "lucide-react";
 
@@ -90,6 +91,8 @@ function priceRateForSave(rate: PriceRate, units: Record<string, 'FLAT' | 'PER K
   for (const [key, unit] of Object.entries(units)) {
     const d = out[key];
     if (!d || typeof d !== 'object') continue;
+    // "min Rs X or Y%" (combine) and per-kg-with-minimum ODA come from the document: saved exactly as read.
+    if (key !== 'handlingCharges' && (d.combine === 'max' || d.type === 'per_kg_minimum' || d.type === 'per_shipment')) continue;
     if (unit === '% ON BASE') out[key] = { ...d, fixed: 0, perKg: 0 };
     else if (unit === 'FLAT') out[key] = { ...d, variable: 0, perKg: 0, ...(key === 'handlingCharges' ? { type: 'legacy' } : {}) };
     else {
@@ -114,7 +117,7 @@ const NUMBER_FIELD_MAX = {
   chequeHandlingCharges: 1000,
 } as const;
 
-// These 5 must be filled before a vendor can be saved — whichever column is
+// These 4 must be filled before a vendor can be saved — whichever column is
 // active for that row (FLAT → fixed, % ON BASE → variable) needs a value
 // greater than 0. Zero doesn't count as "filled": it's indistinguishable
 // from an empty field, and a vendor that genuinely charges nothing for one
@@ -124,7 +127,8 @@ const MANDATORY_CHARGE_FIELDS: Array<{ key: keyof PriceRate; label: string }> = 
   { key: 'fuel', label: 'Fuel Surcharge' },
   { key: 'gstPct', label: 'GST %' },
   { key: 'rovCharges', label: 'ROV / FOV Charges' },
-  { key: 'handlingCharges', label: 'Handling Charges' },
+  // Handling is not here: many carriers charge none (Skyline's quote has only an optional per-box upper-floor extra),
+  // and forcing a number made users type one the carrier never quoted.
 ];
 
 type PriceRate = {
@@ -189,6 +193,17 @@ const isBlankCharge = (v: any): boolean =>
 // result (there can be several: some files read client-side, others via the
 // backend, in one upload round), so extracting these avoids writing the
 // same merge logic twice.
+// A charge read from a document as a % only (e.g. ROV 0.2%) must show in the % column: under the default FLAT unit the
+// save step zeroes the % part, so an extracted ROV % used to be lost unless the user switched the unit by hand.
+function unitsForRead(pr: any): Record<string, '% ON BASE'> {
+  const out: Record<string, '% ON BASE'> = {};
+  for (const k of ['rovCharges', 'insuaranceCharges', 'codCharges', 'topayCharges']) {
+    const d = pr?.[k];
+    if (d && typeof d === 'object' && !d.combine && Number(d.variable) > 0 && !(Number(d.fixed) > 0)) out[k] = '% ON BASE';
+  }
+  return out;
+}
+
 function mergePricingInto(prev: PriceRate, p: import('../lib/standaloneUtsfExtraction').ParsedPricing): PriceRate {
   const next = { ...prev };
   if (isBlankCharge(prev.minWeight) && p.minWeight > 0) next.minWeight = p.minWeight;
@@ -395,10 +410,16 @@ export default function AddPrice() {
   // Per-row billing mode (FLAT vs % ON BASE) — drives which of Fixed/Variable
   // is editable for that charge row.
   const [unitMode, setUnitMode] = useState<Record<string, 'FLAT' | 'PER KG' | '% ON BASE'>>(DEFAULT_UNIT_MODE);
+  // Items the AI could not settle from the documents (e.g. "is GST included?"): shown above the charges until saved.
+  // What the document reader filled in (this session). Sent with the save so what the user changed from it is kept as reader corrections.
+  const extractionReadRef = useRef<{ carrier: string; priceRate: PriceRate } | null>(null);
+  const [reviewItems, setReviewItems] = useState<ReviewItem[]>(() => {
+    try { return JSON.parse(localStorage.getItem(REVIEW_STORAGE_KEY) || '[]'); } catch { return []; }
+  });
   // Optional Charges accordion — closed by default, opens on click.
   const [showOptional, setShowOptional] = useState(false);
 
-  // Docket/Fuel/GST/ROV/Handling must be filled before the user can leave
+  // Docket/Fuel/GST/ROV must be filled before the user can leave
   // this step or save the vendor — see MANDATORY_CHARGE_FIELDS above.
   const missingMandatoryFields = MANDATORY_CHARGE_FIELDS.filter(({ key }) => {
     const unit = unitMode[key as string] ?? 'FLAT';
@@ -585,6 +606,8 @@ export default function AddPrice() {
           setPriceRate(prev => {
             const next = { ...prev };
             (Object.keys(extracted) as Array<keyof PriceRate>).forEach(key => {
+              // Carrier extras and terms have no box in the form; they are saved with the rates as read.
+              if ((key as string) === 'surcharges' || (key as string) === 'terms') { if (!(prev as any)[key]) (next as any)[key] = extracted[key]; return; }
               if (!(key in DEFAULT_PRICE_RATE)) return; // ignore fields PriceRate doesn't have (e.g. kFactor)
               if (key === 'divisor' || key === 'kFactor') {
                 // non-zero default (5000): only replace it while untouched, and keep both fields in step
@@ -598,6 +621,7 @@ export default function AddPrice() {
             });
             return next;
           });
+          setUnitMode(prev => ({ ...prev, ...unitsForRead(extracted) }));
         } catch (_) {}
       }
 
@@ -737,6 +761,21 @@ export default function AddPrice() {
       const assumedZones: string[] = [];
       for (const parsed of allResults) {
         workingPriceRate = mergePricingInto(workingPriceRate, parsed.pricing);
+        if (parsed.extras) {
+          workingPriceRate = withContractExtras(workingPriceRate, {
+            ...parsed.extras,
+            // never overwrite what the user already entered
+            ...(isBlankCharge(priceRate.odaCharges) ? {} : { oda: undefined }),
+            ...(isBlankCharge(priceRate.rovCharges) ? {} : { rov: undefined }),
+            ...((priceRate as any).surcharges ? { surcharges: undefined } : {}),
+            ...((priceRate as any).terms ? { terms: undefined } : {}),
+          });
+          if (parsed.extras.review.length) {
+            try { localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(parsed.extras.review)); } catch { /* not shown */ }
+            setReviewItems(parsed.extras.review);
+            parsed.extras.review.forEach(r => appendLog(`[CHECK] ${r.field}: ${r.reason}`));
+          }
+        }
         const zm = mergeZonesInto(workingZoneLabels, workingZoneRates, parsed.zoneLabels, parsed.zoneMatrix);
         workingZoneLabels = zm.labels;
         workingZoneRates = zm.rates;
@@ -782,6 +821,8 @@ export default function AddPrice() {
 
       if (anyCompanyName && !transporterName) setTransporterName(anyCompanyName);
       setPriceRate(workingPriceRate);
+      extractionReadRef.current = { carrier: anyCompanyName || transporterName || '', priceRate: workingPriceRate };
+      setUnitMode(prev => ({ ...prev, ...unitsForRead(workingPriceRate) }));
       setZoneLabels(workingZoneLabels);
       setZoneRates(workingZoneRates);
       setZonePincodeData(workingZonePincodeData);
@@ -1024,12 +1065,14 @@ export default function AddPrice() {
       try {
         await axios.put(`${API_BASE_URL}/api/transporter/auth/pricing`, {
           priceRate: priceRateForSave(priceRate, unitMode), zoneRates: zr, service: zonePincodeData, ...pickupForSave,
+          ...(extractionReadRef.current ? { extractionRead: { carrier: extractionReadRef.current.carrier, priceRate: priceRateForSave(extractionReadRef.current.priceRate, unitMode) } } : {}),
         }, { withCredentials: true });
+        extractionReadRef.current = null;
         toast.success('Pricing saved!');
         localStorage.removeItem('transporter_pickup');
         localStorage.removeItem('transporter_price_rate');
         localStorage.removeItem('transporter_zone_rates');
-        localStorage.removeItem('transporter_extracted_price_rate');
+        localStorage.removeItem('transporter_extracted_price_rate'); localStorage.removeItem(REVIEW_STORAGE_KEY);
         // Plain in-SPA navigation only — this is the SAME iframe/session
         // IframeNav already navigates within (Dashboard/Profile), not a
         // parent-frame handoff. `navigate_back` is a different, unrelated
@@ -1324,6 +1367,21 @@ export default function AddPrice() {
     const max = CHARGE_MAX[key as string] ?? { fixed: 1000, variable: 100 };
     const isMandatory = MANDATORY_CHARGE_FIELDS.some(f => f.key === key);
     const isMissing = showValidationErrors && isMandatory && missingMandatoryFields.some(f => f.key === key);
+    const typed: any = data;
+    const readText = typed?.combine === 'max'
+      ? `Minimum ₹${typed.fixed} or ${typed.variable}%${typed.basis === 'invoice' ? ' of invoice value' : ''}, whichever is higher`
+      : describeOda(typed);
+    if (readText && key !== 'handlingCharges') {
+      return (
+        <tr key={key as string}>
+          <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3'}`}>{label}</td>
+          <td colSpan={3} className="p-1.5 text-[14px] text-slate-700">
+            {readText} <span className="text-slate-500">(from your document)</span>{' '}
+            <button type="button" className="text-indigo-600 underline text-[13px]" onClick={() => setPriceRate(prev => ({ ...prev, [key]: { variable: 0, fixed: 0 } }))}>Change</button>
+          </td>
+        </tr>
+      );
+    }
     return (
       <tr key={key as string} className={`hover:bg-slate-50/50 transition-colors ${isMissing ? 'bg-red-50/60' : ''}`}>
         <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3 flex items-center gap-1.5'}`}>
@@ -1693,6 +1751,14 @@ export default function AddPrice() {
                   a first-time user two required columns (Variable %, Unit)
                   were hidden off to the right — this fade + hint makes that
                   visible instead of silently failing validation later. */}
+              {reviewItems.length > 0 && (
+                <div className="m-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[14px] text-amber-900">
+                  <p className="font-semibold">Please check {reviewItems.length === 1 ? 'this item' : `these ${reviewItems.length} items`} from your documents</p>
+                  <ul className="mt-1 list-disc pl-5 space-y-1">
+                    {reviewItems.map((r, i) => <li key={i}><b>{r.field}</b>: {r.reason}{r.quote ? <span className="text-amber-800"> (“{r.quote}”)</span> : null}</li>)}
+                  </ul>
+                </div>
+              )}
               <div className="relative">
                 <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left min-w-[560px]">

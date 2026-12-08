@@ -14,7 +14,7 @@ describe('ChargesEditor', () => {
 
   it('lists the required charges that are still empty', () => {
     expect(missingRequiredCharges(base)).toEqual([]);
-    expect(missingRequiredCharges({})).toEqual(['docketCharges', 'fuel', 'gstPct', 'handlingCharges']);
+    expect(missingRequiredCharges({})).toEqual(['docketCharges', 'fuel', 'gstPct']);
     expect(missingRequiredCharges({ ...base, gstPct: undefined, gst: 5 })).toEqual([]);
   });
 
@@ -110,6 +110,6 @@ describe('ChargesEditor', () => {
   it('shows required errors', () => {
     render(<ChargesEditor rate={{}} onChange={vi.fn()} showErrors />);
     expect(screen.getByText('GST is required')).toBeTruthy();
-    expect(screen.getByText('Handling is required')).toBeTruthy();
+    expect(screen.queryByText('Handling is required')).toBeNull(); // optional: many carriers charge none
   });
 });

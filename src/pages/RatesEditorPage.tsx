@@ -11,6 +11,7 @@ import RatesSheetUpdate from '../components/RatesSheetUpdate';
 import LaneEndFields from '../components/LaneEndFields';
 import { useRateSetup } from '../hooks/useRateSetup';
 import ChargesEditor, { CHARGE_KEYS, missingRequiredCharges } from '../components/ChargesEditor';
+import { bandProblem, newBand, withBandEnds, type Slab } from '../utils/weightSlabs';
 
 axios.defaults.withCredentials = true;
 
@@ -112,6 +113,7 @@ const RatesEditorPage: React.FC = () => {
   const [isPublic, setIsPublic] = useState(false);
   const [priceRate, setPriceRate] = useState<Rate>({});
   const [zoneRates, setZoneRates] = useState<Zones>({});
+  const [band, setBand] = useState(-1); // which weight band the zone table shows: -1 = the main (lightest) rates
   const [lanes, setLanes] = useState<Lane[]>([]);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [diff, setDiff] = useState<{ items: DiffItem[]; affected: number } | null>(null);
@@ -127,8 +129,10 @@ const RatesEditorPage: React.FC = () => {
   // Public masters use an explicit review + confirm; private masters and per-shipper custom rates autosave.
   const explicitPublish = isPublic && !linkId;
   const lanesValid = lanes.every((l) => !laneProblem(l));
-  // Same required charges as Add Vendor; nothing is saved while one is empty.
-  const chargesMissing = !individual && loaded ? missingRequiredCharges(priceRate).length : 0;
+  // Same required charges as Add Vendor; nothing is saved while one is empty. A broken weight band also holds the save.
+  const slabs: Slab[] = Array.isArray(priceRate.weightSlabs) ? priceRate.weightSlabs : [];
+  const slabsProblem = slabs.length ? bandProblem(slabs) : null;
+  const chargesMissing = !individual && loaded ? missingRequiredCharges(priceRate).length + (slabsProblem ? 1 : 0) : 0;
 
   useEffect(() => {
     // A response that lands after a newer load (React dev runs this effect twice) must not overwrite the
@@ -267,10 +271,17 @@ const RatesEditorPage: React.FC = () => {
     dirty.current = true;
     setPriceRate((p) => ({ ...p, [key]: value }));
   };
+  const setSlabs = (next: Slab[]) => setRateKey('weightSlabs', withBandEnds(next)); // [] (not undefined) so removing the last band is saved too
   const setCell = (from: string, to: string, value: string) => {
     dirty.current = true;
+    if (band >= 0 && slabs[band]) {
+      setSlabs(slabs.map((s, i) => (i === band ? { ...s, zoneRates: { ...s.zoneRates, [from]: { ...(s.zoneRates[from] || {}), [to]: num(value) } } } : s)));
+      return;
+    }
     setZoneRates((z) => ({ ...z, [from]: { ...(z[from] || {}), [to]: num(value) } }));
   };
+  const addBand = () => { setSlabs([...slabs, newBand(slabs, band >= 0 ? slabs[band]?.zoneRates : zoneRates)]); setBand(slabs.length); };
+  const removeBand = (i: number) => { setSlabs(slabs.filter((_, idx) => idx !== i)); setBand(-1); };
   const setLane = (i: number, patch: Partial<Lane>) => { dirty.current = true; setLanes((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l))); };
   const patchLaneByKey = useCallback((key: string, patch: Partial<Lane>) => {
     dirty.current = true;
@@ -284,6 +295,9 @@ const RatesEditorPage: React.FC = () => {
   const scalar = Object.entries(priceRate).filter(([k, v]) => typeof v === 'number' && !CHARGE_KEYS.has(k));
   const origins = Object.keys(zoneRates);
   const dests = Array.from(new Set(origins.flatMap((o) => Object.keys(zoneRates[o] || {})))).sort();
+  const shown: Zones = band >= 0 && slabs[band] ? slabs[band].zoneRates || {} : zoneRates; // the band on screen
+  const lightestEnd = slabs.length ? Math.min(...slabs.map((s) => Number(s.fromKg) || 0).filter((n) => n > 0)) : 0;
+  const tab = (active: boolean) => `rounded-full px-3 py-1 text-xs font-bold ring-1 transition ${active ? 'bg-blue-600 text-white ring-blue-600' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'}`;
   const input = 'h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 disabled:text-slate-400';
 
   // What the save pill says — one calm line instead of scattered status text.
@@ -451,6 +465,32 @@ const RatesEditorPage: React.FC = () => {
               </p>
             ) : (
               <>
+                {!linkId && (
+                  <div className="space-y-2 border-t border-slate-100 px-5 py-3">
+                    <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Weight bands">
+                      <button type="button" role="tab" aria-selected={band < 0} onClick={() => setBand(-1)} className={tab(band < 0)}>
+                        {slabs.length && Number.isFinite(lightestEnd) && lightestEnd > 0 ? `Below ${lightestEnd} kg` : 'All weights'}
+                      </button>
+                      {slabs.map((s, i) => (
+                        <button key={i} type="button" role="tab" aria-selected={band === i} onClick={() => setBand(i)} className={tab(band === i)}>
+                          {s.fromKg ? `${s.fromKg} kg${s.toKg ? ` to ${s.toKg} kg` : ' and above'}` : 'New band'}
+                        </button>
+                      ))}
+                      <button type="button" onClick={addBand} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50">
+                        <Plus size={13} /> Weight band
+                      </button>
+                    </div>
+                    {band >= 0 && slabs[band] && (
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        <span className="font-semibold">This band starts at</span>
+                        <div className="w-28"><NumField suffix="kg" value={slabs[band].fromKg} onChange={(v) => setSlabs(slabs.map((s, i) => (i === band ? { ...s, fromKg: num(v) } : s)))} /></div>
+                        <span>Shipments of this weight or more pay these rates.</span>
+                        <button type="button" onClick={() => removeBand(band)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50"><Trash2 size={13} /> Remove band</button>
+                      </div>
+                    )}
+                    {slabsProblem && <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700"><AlertTriangle size={13} /> {slabsProblem}</p>}
+                  </div>
+                )}
                 <div className="overflow-x-auto border-t border-slate-100">
                   <table className="w-full border-separate border-spacing-0 text-sm">
                     <thead>
@@ -466,8 +506,8 @@ const RatesEditorPage: React.FC = () => {
                           {dests.map((d) => (
                             <td key={d} className="border-t border-slate-100 p-1.5">
                               <NumField
-                                step="0.01" max={ZONE_RATE_MAX} value={zoneRates[o]?.[d] ?? ''} onChange={(val) => setCell(o, d, val)}
-                                cls={`h-10 w-20 rounded-lg border text-center text-sm font-semibold tabular-nums outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 ${zoneRates[o]?.[d] ? 'border-blue-200 bg-blue-50/60 text-slate-900' : 'border-slate-200 bg-white text-slate-500'}`}
+                                key={band} step="0.01" max={ZONE_RATE_MAX} value={shown[o]?.[d] ?? ''} onChange={(val) => setCell(o, d, val)}
+                                cls={`h-10 w-20 rounded-lg border text-center text-sm font-semibold tabular-nums outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 ${shown[o]?.[d] ? 'border-blue-200 bg-blue-50/60 text-slate-900' : 'border-slate-200 bg-white text-slate-500'}`}
                               />
                             </td>
                           ))}

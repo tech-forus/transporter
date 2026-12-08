@@ -127,3 +127,32 @@ describe('a "delivery pincode + price" sheet: one price per destination zone, me
     expect(plan.diff.map((d) => d.path)).toEqual(expect.arrayContaining(['priceRate.docketCharges.fixed', 'zoneRates.N1.W1']));
   });
 });
+
+describe('AI read with the carrier zones and extras', () => {
+  it('applies carrier zones with their pincodes, keeps the ROV % and lists the extras', async () => {
+    const { parseUtsfOutput } = await import('../lib/standaloneUtsfExtraction');
+    const sheet = parseUtsfOutput({
+      _chargeFieldsFromSource: ['rovCharges', 'odaCharges'],
+      pricing: { priceRate: { rovCharges: { v: 0.2, f: 75, basis: 'invoice', combine: 'max' }, odaCharges: { type: 'per_kg_minimum', perKg: 8, minimum: 800 } } },
+      contract: {
+        service: [[110001, 'Delhi-NCR', false], [123103, 'North-2', true]],
+        zoneRates: { 'Delhi-NCR': { 'Delhi-NCR': 12, 'North-2': 14 } },
+        originZones: ['Delhi-NCR'],
+        surcharges: [{ key: 'mall_delivery', name: 'Mall delivery', formula: 'MAX_FLAT_PKG', value: 1200, value2: 2, optional: true }],
+      },
+    });
+    const plan = planRatesUpdate({ priceRate: { rovCharges: { variable: 0.1, fixed: 50 } }, zoneRates: { N1: { N1: 10 } } }, [sheet]);
+    expect(plan.zoneRates['Delhi-NCR']).toEqual({ 'Delhi-NCR': 12, 'North-2': 14 });
+    expect(plan.service).toHaveLength(2);
+    expect(plan.skipped.newZones).toEqual([]);
+    expect(plan.priceRate.rovCharges).toMatchObject({ variable: 0.2, fixed: 75, combine: 'max', basis: 'invoice' });
+    expect(plan.priceRate.originZones).toEqual(['Delhi-NCR']);
+    expect(plan.priceRate.surcharges[0].key).toBe('mall_delivery');
+    expect(plan.extrasNotes).toEqual(['Extra charges: Mall delivery', 'Quotes only from: Delhi-NCR']);
+  });
+});
+
+it('ignores a typed ROV the extractor did not mark as read from the document', async () => {
+  const { readContractExtras } = await import('../lib/contractExtras');
+  expect(readContractExtras({ _chargeFieldsFromSource: ['fuel'], pricing: { priceRate: { rovCharges: { v: 0.2, f: 75, combine: 'max' } } } }).rov).toBeUndefined();
+});

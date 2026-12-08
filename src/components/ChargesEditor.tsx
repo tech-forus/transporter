@@ -21,7 +21,7 @@ const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 interface CardDef { key: string; label: string; tip: string; units: Unit[]; required?: boolean }
 const CARDS: Record<string, CardDef> = {
   rovCharges: { key: 'rovCharges', label: 'ROV / FOV', tip: 'Risk/Freight of Value: flat, per kg, or % of freight', units: ['flat', 'kg', 'pct'] },
-  handlingCharges: { key: 'handlingCharges', label: 'Handling', tip: 'Material handling: flat per shipment or per kg', units: ['flat', 'kg'], required: true },
+  handlingCharges: { key: 'handlingCharges', label: 'Handling', tip: 'Material handling: flat per shipment or per kg', units: ['flat', 'kg'] }, // optional: many carriers charge no handling
   insuaranceCharges: { key: 'insuaranceCharges', label: 'Insurance', tip: 'Insurance on the shipment: flat, per kg, or % of freight', units: ['flat', 'kg', 'pct'] },
   fmCharges: { key: 'fmCharges', label: 'First mile (FM)', tip: 'Pickup / first-mile charge', units: ['flat', 'kg', 'pct'] },
   greenTax: { key: 'greenTax', label: 'Green Tax / NGT', tip: 'Environmental surcharge levied by state', units: ['flat', 'kg'] },
@@ -68,7 +68,6 @@ export function missingRequiredCharges(rate: Rate): string[] {
   if (!(readSingle(rate.docketCharges, 'fixed') > 0)) missing.push('docketCharges');
   if (!(readSingle(rate.fuel, 'variable') > 0)) missing.push('fuel');
   if (!(readSingle(rate.gstPct ?? rate.gst, 'variable') > 0)) missing.push('gstPct');
-  if (!(readCard('handlingCharges', rate.handlingCharges).value > 0)) missing.push('handlingCharges');
   return missing;
 }
 

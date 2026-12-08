@@ -102,6 +102,12 @@ export default function RatesSheetUpdate({ current, onApply, companyName, disabl
               {priceSheets.some((p) => p.skipped > 0) && <p className="text-xs text-amber-700">We left out {priceSheets.reduce((n, p) => n + p.skipped, 0)} rows that had no pincode, zone or price.</p>}
             </div>
           )}
+          {(plan.extrasNotes.length > 0 || (priceSheets.length === 0 && plan.service.length > 0)) && (
+            <ul className="mt-3 list-disc space-y-1 rounded-lg bg-slate-50 p-3 pl-7 text-sm text-slate-700">
+              {priceSheets.length === 0 && plan.service.length > 0 && <li>Your service area will also be updated: <b>{plan.coverage.pincodes.toLocaleString('en-IN')} pincodes in {plan.coverage.zones} zones</b>, as your document lists them.</li>}
+              {plan.extrasNotes.map((n) => <li key={n}>{n}</li>)}
+            </ul>
+          )}
         </ReconfirmModal>
       )}
     </>
