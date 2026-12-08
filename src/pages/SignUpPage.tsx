@@ -605,12 +605,7 @@ export default function SignUpPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sameAsPhone, formData.phone]);
 
-  useEffect(() => {
-    if (!sameAsPhone && !formData.phone && !formData.whatsapp) {
-      setSameAsPhone(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.phone, formData.whatsapp, sameAsPhone]);
+  // No auto re-tick: unticking with an empty phone used to snap the WhatsApp box straight back on.
 
   // Individual mode collects First/Last Name directly instead of the merged
   // Company Contact Name field — keep companyContactName in sync from them so
