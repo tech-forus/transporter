@@ -1545,10 +1545,12 @@ export default function SignUpPage() {
       if (cancelled) return;
       geocodedAddressRef.current = addr;
       if (!p) return;
-      setFormData(prev => (prev.lat || (prev.address || '').trim() !== addr ? prev : {
+      // Trust the pin only when Google lands in the GST pincode (e.g. "B-313 ... Okhla Phase 1, 110020" came back as
+      // Badarpur 110076). Otherwise leave it unconfirmed so the transporter places the pin once. The text stays the GST address.
+      setFormData(prev => (prev.lat || (prev.address || '').trim() !== addr || (prev.pincode && p.pincode && String(p.pincode) !== String(prev.pincode)) ? prev : {
         ...prev,
         lat: String(p.lat), lng: String(p.lng), placeId: p.placeId || '',
-        area: prev.area || p.area || '', city: prev.city || p.city || '', formattedAddress: p.formattedAddress || addr,
+        area: prev.area || p.area || '', city: prev.city || p.city || '', formattedAddress: addr,
       }));
     }).catch(() => { if (!cancelled) geocodedAddressRef.current = addr; /* best-effort: the gate below still asks if this fails */ });
     return () => { cancelled = true; };
