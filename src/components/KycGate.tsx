@@ -1,12 +1,16 @@
 // src/components/KycGate.tsx
-import { useCallback, useEffect, useState, PropsWithChildren } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, PropsWithChildren } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/apiConfig';
 import KycWizardCard from './KycWizardCard';
 import { useAuth } from '../hooks/useAuth';
-import { IS_WEB } from '../config/host';
 
 type KycCheck = 'loading' | 'pass' | 'block' | 'error';
+
+// KYC no longer blocks the page: it blocks the actions that need it. Accepting a booking checks kycDone and opens the
+// wizard instead (Go public is also enforced by the server: approval needs verified KYC). Outside a gate: done.
+const KycCtx = createContext<{ kycDone: boolean; openKyc: () => void }>({ kycDone: true, openKyc: () => {} });
+export const useKyc = () => useContext(KycCtx);
 
 // Wraps just the page content of the private routes that require completed
 // KYC (Header/Footer live outside, in MainLayout, so they stay visible and
@@ -19,6 +23,7 @@ axios.defaults.withCredentials = true;
 
 const KycGateInner: React.FC<PropsWithChildren> = ({ children }) => {
   const [check, setCheck] = useState<KycCheck>('loading');
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   // `cancelled` guards only the mount-time call below (its cleanup can fire
   // mid-request on unmount); the re-check triggered from onComplete has no
@@ -70,28 +75,24 @@ const KycGateInner: React.FC<PropsWithChildren> = ({ children }) => {
   }
 
   if (check === 'block') {
-    // The page renders normally underneath (data still loads), but is
-    // blurred and inert — the wizard overlay is what the transporter can
-    // actually interact with until they clear the gate.
+    const openKyc = () => { setWizardOpen(true); window.scrollTo({ top: 0, behavior: 'smooth' }); };
     return (
-      <div className="relative min-h-[60vh]">
-        {/* Web: the overlay (wizard card) is what sizes this block, so a tall card is never clipped by a short
-            dashboard behind it; the blurred page is just a clipped backdrop. App keeps the original layout. */}
-        <div className={`pointer-events-none select-none blur-sm ${IS_WEB ? 'absolute inset-0 overflow-hidden' : ''}`} aria-hidden="true">
-          {children}
+      <KycCtx.Provider value={{ kycDone: false, openKyc }}>
+        <div className="mx-auto w-full max-w-6xl px-4 pt-4">
+          {wizardOpen ? (
+            <div className="flex flex-col items-center gap-2">
+              <KycWizardCard onComplete={() => { setWizardOpen(false); setCheck('loading'); checkStatus(); }} />
+              <button type="button" onClick={() => setWizardOpen(false)} className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-[#8fb0cf]">Finish later</button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/40 dark:bg-amber-900/20">
+              <p className="text-sm text-amber-900 dark:text-amber-100"><b>Finish your KYC</b> to accept bookings and go public. Aadhaar or PAN, a live selfie and a few photos.</p>
+              <button type="button" onClick={openKyc} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Start KYC</button>
+            </div>
+          )}
         </div>
-        {/* Website: pinned near the top and centered horizontally. Vertical centering over a tall dashboard put the
-            card half a page down; top-aligned it is in view on arrival, and a taller card only grows downward, so the
-            page (and the host iframe, which sizes to it) grows to fit instead of cutting off the top. The app keeps
-            its original centering. */}
-        {/* The app is top-aligned too since 2026-11-18: centred over a tall page, the card could sit off-screen,
-            leaving only the blurred, untappable page in view. */}
-        <div className={`bg-slate-900/50 backdrop-blur-[2px] flex p-4 z-40 ${IS_WEB ? 'relative min-h-[60vh] items-start justify-center pt-6 pb-10' : 'absolute inset-0 items-start justify-center pt-6'}`}>
-          <div className="flex justify-center w-full">
-            <KycWizardCard onComplete={() => { setCheck('loading'); checkStatus(); }} />
-          </div>
-        </div>
-      </div>
+        {children}
+      </KycCtx.Provider>
     );
   }
 

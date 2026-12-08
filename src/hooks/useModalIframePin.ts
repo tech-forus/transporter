@@ -19,14 +19,22 @@ import { HOST, IS_VIEWPORT_FRAME } from "../config/host";
 // The screen-sized app iframe (IS_VIEWPORT_FRAME) and the website need nothing: {} is returned.
 const NEEDS_VISIBLE_BAND = HOST === "app" && !IS_VIEWPORT_FRAME;
 
+// How many pinned modals are open right now. A closed modal used to post pinned:false on mount, so any page with
+// a closed modal (e.g. the KYC gate) could unpin the iframe under an open one (the Google profile modal was cut off).
+// Only open modals count, and the parent is told "pinned" until the last one closes.
+let openPins = 0;
+const postPin = () => window.parent.postMessage({ type: "pin_iframe_viewport", pinned: openPins > 0 }, "*");
+
 export function useModalIframePin(isOpen: boolean): CSSProperties {
   const [band, setBand] = useState<{ top: number; height: number } | null>(null);
 
   useEffect(() => {
-    if (window.parent === window) return;
-    window.parent.postMessage({ type: "pin_iframe_viewport", pinned: isOpen }, "*");
+    if (window.parent === window || !isOpen) return;
+    openPins += 1;
+    postPin();
     return () => {
-      if (isOpen) window.parent.postMessage({ type: "pin_iframe_viewport", pinned: false }, "*");
+      openPins = Math.max(0, openPins - 1);
+      postPin();
     };
   }, [isOpen]);
 

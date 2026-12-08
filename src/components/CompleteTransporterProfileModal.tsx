@@ -388,7 +388,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
   // Step-1 fields as values so their order can differ by host (see the details step below).
   const companyField = (
             <div>
-              <label htmlFor="companyName" className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+              <label htmlFor="companyName" className="block text-[12px] font-medium text-slate-600 mb-1.5">
                 Company / Trade Name <span className="text-red-500">*</span>
               </label>
               <input
@@ -401,7 +401,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
   );
   const gstField = (
                 <div>
-                  <label htmlFor="gstNo" className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                  <label htmlFor="gstNo" className="block text-[12px] font-medium text-slate-600 mb-1.5">
                     GST Number <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -439,7 +439,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
         transition={{ duration: 0.25, ease: 'easeOut' }}
         className={`bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden ${IS_WEB ? 'm-auto' : 'my-8'}`}
       >
-        <div className="h-1.5 bg-gradient-to-r from-amber-500 to-orange-600" />
+        <div className="h-1.5 bg-amber-500" />
         <div className="p-6 sm:p-8">
           <h2 className="text-xl font-bold text-slate-900">Complete Your Transporter Profile</h2>
           <p className="text-sm text-slate-500 mt-1">
@@ -450,7 +450,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
           {modalStep === 'details' && (
             <>
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">I am a</span>
+              <span className="text-[12px] font-medium text-slate-600">I am a</span>
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
                 <button type="button" onClick={() => switchAccountType(false)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${!isIndividualValue ? 'bg-white text-amber-600 shadow-sm' : 'text-slate-500'}`}>
@@ -483,7 +483,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
                   <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3.5">
                     <p className="text-[11px] text-amber-700 flex items-center gap-1"><AlertCircle size={12} /> Couldn't auto-fill everything from GST — please fill these in:</p>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">Address <span className="text-red-500">*</span></label>
+                      <label className="block text-[12px] font-medium text-slate-600 mb-1.5">Address <span className="text-red-500">*</span></label>
                       <AddressAutosuggest
                         value={addressValue}
                         onChange={(text) => setValue('address', text, { shouldValidate: true })}
@@ -499,7 +499,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
                       />
                     </div>
                     <div>
-                      <label htmlFor="state" className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">State <span className="text-red-500">*</span></label>
+                      <label htmlFor="state" className="block text-[12px] font-medium text-slate-600 mb-1.5">State <span className="text-red-500">*</span></label>
                       <input
                         {...register('state', { pattern: { value: /^[a-zA-Z\s]*$/, message: 'Only letters and spaces are allowed.' } })}
                         id="state" maxLength={25}
@@ -516,7 +516,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
                     rules={{ required: 'Pincode is required.', pattern: { value: /^\d{6}$/, message: 'Pincode must be exactly 6 digits.' } }}
                     render={({ field: { value, onChange, onBlur }, fieldState: { error } }) => (
                       <div>
-                        <label htmlFor="pincode" className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">Pincode <span className="text-red-500">*</span></label>
+                        <label htmlFor="pincode" className="block text-[12px] font-medium text-slate-600 mb-1.5">Pincode <span className="text-red-500">*</span></label>
                         <input
                           id="pincode" value={value} onChange={onChange} onBlur={onBlur} maxLength={6} inputMode="numeric"
                           className={`w-full h-[38px] px-3 border rounded-lg text-[13px] bg-white text-slate-900 focus:outline-none focus:ring-2 ${error ? 'border-red-400 focus:ring-red-400/40' : 'border-slate-200 focus:ring-amber-400/40'}`}
@@ -526,7 +526,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
                     )}
                   />
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                    <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
                       Office Timings <span className="text-red-500">*</span>
                     </label>
                     <div className="flex items-center gap-2 h-[38px] w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-800">
@@ -542,7 +542,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
 
             <div className={isIndividualValue ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
               <div>
-                <label htmlFor="phone" className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                <label htmlFor="phone" className="block text-[12px] font-medium text-slate-600 mb-1.5">
                   Mobile Number <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
@@ -600,7 +600,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
 
               {!isIndividualValue && (
                 <div>
-                  <label htmlFor="whatsapp" className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                  <label htmlFor="whatsapp" className="block text-[12px] font-medium text-slate-600 mb-1.5">
                     WhatsApp Number <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">

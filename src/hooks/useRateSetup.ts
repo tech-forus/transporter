@@ -41,7 +41,7 @@ export function useRateSetup() {
           ? d.lanes.length > 0
           : Object.values(d.zoneRates || {}).some((row: any) => Object.values(row || {}).some((v) => Number(v) > 0)));
         const t = me.data?.transporter || {};
-        setSelfServe(!!t.googleId || t.origin === 'shipper_referral');
+        setSelfServe(!!t.googleId || t.origin === 'shipper_referral' || t.rateSetupPending === true);
         setIsAggregator(t.orgType === 'aggregator' && !t.parentId);
       })
       .catch(() => setHasRates(null))

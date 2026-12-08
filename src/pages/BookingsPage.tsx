@@ -26,6 +26,7 @@ import AggregatorBanner from '../components/lines/AggregatorBanner';
 import { API_BASE_URL } from '../config/apiConfig';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
 import { useModalIframePin } from '../hooks/useModalIframePin';
+import { useKyc } from '../components/KycGate';
 
 axios.defaults.withCredentials = true;
 
@@ -871,10 +872,13 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   // themselves against this iframe's full auto-grown content height instead of
   // the physically visible screen, which is what made "View Details" open a
   // popup the user had to scroll far down to actually see.
+  const { kycDone, openKyc } = useKyc();
   const modalPin = useModalIframePin(!!viewingBooking || !!filesBooking || !!declining);
 
   const setAckStatus = async (bookingId: string, status: 'acknowledged' | 'confirmed' | 'declined', reason?: string) => {
     if (!user?._id) return;
+    // Accepting needs KYC (the page itself no longer waits for it): open the KYC card instead.
+    if (status === 'confirmed' && !kycDone) { toast('Finish your KYC to accept bookings.', { icon: '🪪' }); openKyc(); return; }
     setActingOn(bookingId);
     try {
       // expectedStatus: what this screen was showing. If a teammate already decided on WhatsApp, the server says 409
@@ -936,6 +940,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   // Bulk reply from the selection bar: only ticked bookings still waiting on a reply.
   const awaitingReply = (b: Booking) => stageOf(b) === 'pendingAccept';
   const confirmMany = async (list: Booking[]) => {
+    if (!kycDone) { toast('Finish your KYC to accept bookings.', { icon: '🪪' }); openKyc(); return; }
     if (!window.confirm(`Confirm ${list.length} booking${list.length === 1 ? '' : 's'}? Each shipper is told you accepted.`)) return;
     for (const b of list) await setAckStatus(b._id, 'confirmed');
     setSelected(new Set());

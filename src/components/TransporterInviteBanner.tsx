@@ -4,10 +4,6 @@ import { Handshake, Mail, PackageCheck, TrendingUp, UserPlus, Users, X } from 'l
 import { API_BASE_URL } from '../config/apiConfig';
 import { captureTransporterReferralFromUrl, clearStoredTransporterReferral } from '../utils/referral';
 
-const hasTrefInUrl = () => {
-  try { return !!new URLSearchParams(window.location.search).get('tref'); } catch { return false; }
-};
-
 const BENEFITS = [
   { icon: <PackageCheck size={18} />, text: 'Get direct bookings from shippers on the platform' },
   { icon: <TrendingUp size={18} />, text: 'Keep your rates and lanes in one place, no more rate-card emails' },
@@ -26,7 +22,7 @@ const TransporterInviteBanner: React.FC = () => {
     if (!code) return;
     axios.get(`${API_BASE_URL}/api/transporter-referral/public/${code}`)
       .then((r) => {
-        if (r.data?.valid) { setInviter(r.data.inviterName); setOpen(hasTrefInUrl()); }
+        if (r.data?.valid) setInviter(r.data.inviterName); // bar only; the details open on request
         else clearStoredTransporterReferral();
       })
       .catch(() => { /* keep the code; the server re-validates at submit */ });

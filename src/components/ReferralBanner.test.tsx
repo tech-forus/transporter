@@ -10,6 +10,7 @@ const renderOpen = async () => {
   get.mockResolvedValue({ data: { valid: true, inviterName: 'Forus Intelligence Labs' } });
   window.history.pushState({}, '', '/transporter-signup?ref=ABC12345');
   render(<ReferralBanner />);
+  fireEvent.click(await screen.findByRole('button', { name: /what to keep ready/i })); // no auto-open: the bar's button opens it
   await screen.findByRole('dialog');
 };
 const selected = () => within(screen.getByRole('tablist', { name: /checklist sections/i })).getAllByRole('tab').findIndex((t) => t.getAttribute('aria-selected') === 'true');

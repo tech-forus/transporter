@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, ChangeEvent, DragEvent, FormEvent } from 'react';
-import guidlines from '../assets/guidlines.jpg';
+import React, { useState, useEffect, useRef, useCallback, useMemo, ChangeEvent, FormEvent } from 'react';
 import { getStoredReferral, getStoredTransporterReferral } from '../utils/referral';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
@@ -9,11 +8,12 @@ import * as XLSX from 'xlsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE_URL } from '../config/apiConfig';
 import {
-  Truck, Hash, Grid3X3, UploadCloud, FileSpreadsheet, Download, Loader2, ArrowLeft, ArrowRight,
-  CheckCircle, CheckCircle2, Building, Phone, Mail, KeyRound, MapPin, Map, Calendar, Clock, Ship, Link,
-  Eye, EyeOff, Lock, Sparkles, AlertTriangle, Trash2, Plus, Info, FileText, XCircle,
-  Network, Image as ImageIcon, ChevronDown, Check
+  Truck, Hash, Loader2, ArrowLeft, ArrowRight,
+  CheckCircle, CheckCircle2, Building, Phone, Mail, KeyRound, 
+  Eye, EyeOff, AlertTriangle, XCircle,
+  Network, ChevronDown, Check, User
 } from 'lucide-react';
+import WhatsAppIcon from '../components/icons/WhatsAppIcon';
 import { NETWORK_OPTIONS } from '../utils/transporterLogo';
 import { useGSTLookup } from '../hooks/useGSTLookup';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
@@ -21,13 +21,12 @@ import { GSTConflictPanel } from '../components/GSTConflictPanel';
 import { useAuth } from '../hooks/useAuth';
 import { TermsModal } from '../components/TermsModal';
 import IndividualLaneRatesStep, { type LaneRate } from '../components/IndividualLaneRatesStep';
-import AddressAutosuggest from '../components/AddressAutosuggest';
 import AddressLocationPicker, { type AddressLocationValue } from '../components/AddressLocationPicker';
 import { geocodeAddress } from '../services/geoApi';
 import { IS_WEB } from '../config/host';
 import OfficeAddressField from '../components/OfficeAddressField';
-import { clearPricingDraft, preparePricingForNewExtraction } from '../utils/pricingDraft';
-import { tryReadZoneMatrixFromFile, resolveOriginPincode, readWorkbookRows } from '../lib/clientExcelParser';
+import { clearPricingDraft } from '../utils/pricingDraft';
+import { resolveOriginPincode, readWorkbookRows } from '../lib/clientExcelParser';
 import { parsePincodePriceRows } from '../lib/pincodePriceSheet';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 
@@ -99,16 +98,12 @@ interface IFormData {
 
 type FormErrors = Partial<Record<keyof IFormData | 'zones', string>>;
 
+// RFC 5321 address limit; format rule matches the backend's validateEmail.
+const EMAIL_MAX = 254;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+
 // --- Reusable UI Components (with enhancements) ---
 
-/**
- * A styled card container for sectioning content.
- */
-const Card: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
-  <div className={`bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200 dark:border-[#1d3f5c]/60 p-6 sm:p-8 ${className}`}>
-    {children}
-  </div>
-);
 
 /**
  * A highly reusable input field with integrated icon, label, and error display.
@@ -126,8 +121,8 @@ const InputField: React.FC<InputFieldProps> = ({ id, label, icon, error, require
 
   return (
     <div className="w-full">
-      <label htmlFor={id} className="block text-[11px] font-semibold text-stone-500 dark:text-[#8fb0cf] uppercase tracking-wide mb-1.5">
-        {label}{required && <span className="text-red-500 ml-1">*</span>}
+      <label htmlFor={id} className="block text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
+        {label}
       </label>
       <div className="relative">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-[#6f93b8] pointer-events-none flex items-center justify-center">
@@ -174,48 +169,6 @@ const InputField: React.FC<InputFieldProps> = ({ id, label, icon, error, require
   );
 };
 
-/**
- * NEW: A reusable select field component for UI consistency.
- */
-interface SelectFieldProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
-  id: keyof IFormData | string;
-  label: string;
-  icon: React.ReactNode;
-  error?: string;
-  children: React.ReactNode;
-}
-const SelectField: React.FC<SelectFieldProps> = ({ id, label, icon, error, required = false, children, ...props }) => (
-  <div className="w-full">
-    <label htmlFor={id} className="block text-[11px] font-semibold text-stone-500 dark:text-[#8fb0cf] uppercase tracking-wide mb-1.5">
-      {label}{required && <span className="text-red-500 ml-1">*</span>}
-    </label>
-    <div className="relative">
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-[#6f93b8] pointer-events-none">
-        {icon}
-      </span>
-      <select
-        id={id}
-        {...props}
-        required={required}
-        className={`w-full h-[38px] pl-9 pr-9 border rounded-lg text-[13px] transition-colors duration-150
-          bg-white dark:bg-[#0d2438] text-slate-900 dark:text-white appearance-none
-          focus:outline-none focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400
-          ${error ? 'border-red-400 ring-1 ring-red-400/30' : 'border-stone-200 dark:border-[#1d3f5c]'}
-          disabled:bg-stone-50 dark:bg-[#08141f] disabled:text-stone-400 dark:text-[#6f93b8]`}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
-      >
-        {children}
-      </select>
-      <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-        <svg className="w-4 h-4 text-stone-400 dark:text-[#6f93b8]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 9l4 4 4-4" /></svg>
-      </div>
-    </div>
-    <AnimatePresence>
-      {error && <motion.p id={`${id}-error`} className="mt-1.5 text-xs text-red-600" initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}>{error}</motion.p>}
-    </AnimatePresence>
-  </div>
-);
 
 
 /**
@@ -234,7 +187,7 @@ interface NetworkMultiSelectProps {
   disabled?: boolean;
   required?: boolean;
 }
-const NetworkMultiSelect: React.FC<NetworkMultiSelectProps> = ({ id, label, icon, options, value, onChange, error, disabled = false, required = false }) => {
+const NetworkMultiSelect: React.FC<NetworkMultiSelectProps> = ({ id, label, icon, options, value, onChange, error, disabled = false }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -261,14 +214,15 @@ const NetworkMultiSelect: React.FC<NetworkMultiSelectProps> = ({ id, label, icon
     if (optValue === 'other' && !wasChecked) setOpen(false);
   };
 
-  const summary = value.length === 0 || (value.length === 1 && value[0] === 'independent')
-    ? 'Independent / Not part of a network'
-    : `${value.length} network${value.length > 1 ? 's' : ''} selected`;
+  // Rendered only for aggregators, whose options exclude "independent": an
+  // empty box must read as empty, not as a choice they cannot make.
+  const picked = options.filter(o => value.includes(o.value)).map(o => o.label);
+  const summary = picked.length ? picked.join(', ') : 'Select the couriers you sell';
 
   return (
     <div className="w-full relative" ref={rootRef}>
-      <label htmlFor={id} className="block text-[11px] font-semibold text-stone-500 dark:text-[#8fb0cf] uppercase tracking-wide mb-1.5">
-        {label}{required && <span className="text-red-500 ml-1">*</span>}
+      <label htmlFor={id} className="block text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
+        {label}
       </label>
       <button
         type="button"
@@ -327,37 +281,12 @@ const NetworkMultiSelect: React.FC<NetworkMultiSelectProps> = ({ id, label, icon
   );
 };
 
-/**
- * A multi-step progress indicator.
- */
-const StepIndicator: React.FC<{ currentStep: number; steps: string[] }> = ({ currentStep, steps }) => (
-  <nav aria-label="Progress">
-    <ol role="list" className="flex items-center">
-      {steps.map((step, idx) => (
-        <React.Fragment key={step}>
-          <li className="relative flex-1 flex items-center justify-center">
-            <div className={`flex items-center justify-center h-10 w-10 rounded-full font-medium transition-colors duration-300 z-10
-              ${idx < currentStep ? 'bg-blue-600 text-white' : ''}
-              ${idx === currentStep ? 'bg-white dark:bg-[#0d2438] border-2 border-blue-600 text-blue-600' : 'bg-slate-200 text-slate-500 dark:text-[#8fb0cf]'}`
-            }>
-              {idx < currentStep ? <CheckCircle className="h-6 w-6" /> : idx + 1}
-            </div>
-            <p className={`absolute top-12 whitespace-nowrap text-sm font-medium transition-colors
-              ${idx === currentStep ? 'text-blue-600' : 'text-slate-500 dark:text-[#8fb0cf]'}`
-            }>{step}</p>
-          </li>
-          {idx < steps.length - 1 && (
-            <div className="flex-1 h-0.5 transition-colors bg-slate-200 dark:bg-[#1d3f5c] relative -ml-2 -mr-2">
-              <div className="h-full bg-blue-600 transition-all duration-500" style={{ width: currentStep > idx ? '100%' : '0%' }} />
-            </div>
-          )}
-        </React.Fragment>
-      ))}
-    </ol>
-  </nav>
-);
 
 // --- GST Validation Helper (MOD-36 Checksum from main frontend) ---
+// True while what's typed so far can still become a valid GSTIN (2 digits, 5 letters, 4 digits, letter, 1-9/A-Z, Z, letter/digit).
+const GSTIN_SLOTS = [/\d/, /\d/, /[A-Z]/, /[A-Z]/, /[A-Z]/, /[A-Z]/, /[A-Z]/, /\d/, /\d/, /\d/, /\d/, /[A-Z]/, /[1-9A-Z]/, /Z/, /[0-9A-Z]/];
+const isGstinPrefix = (gst: string): boolean => [...gst].every((ch, i) => GSTIN_SLOTS[i]?.test(ch));
+
 const validateGST = (gst: string): string => {
   if (!gst) return 'GST number is required';
   const gstUpper = gst.toUpperCase().replace(/\s+/g, '');
@@ -510,20 +439,9 @@ export default function SignUpPage() {
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [file, setFile] = useState<File | null>(null);
-  // Optional company logo (display-only). Uploaded to GridFS at submit time;
-  // the returned relative path is sent as the `logoUrl` field.
-  const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [logoPreview, setLogoPreview] = useState<string | null>(null);
-  // Logo upload stays collapsed until the transporter opts in by clicking.
-  const [showLogoUpload, setShowLogoUpload] = useState(false);
-  // Employee Details (Business only) stays collapsed too, same click-to-open
-  // pattern as the logo — most transporters don't need a separate on-ground
-  // contact distinct from the company contact.
-  const [showEmployeeDetails, setShowEmployeeDetails] = useState(false);
+  const [file] = useState<File | null>(null);
   const [uploadedService, setUploadedService] = useState<{ pincode: number; isOda: boolean; zone: string }[]>([]);
-  const [isParsingFile, setIsParsingFile] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
+  const [, setIsParsingFile] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   // Step 1's pre-submit duplicate-email/phone check (handleNextStep) — kept
   // separate from isLoading, which drives the final wizard submit.
@@ -583,30 +501,18 @@ export default function SignUpPage() {
     }
     return (localStorage.getItem('transporter_onboarding_mode') as any) || 'selection';
   });
-  const [aiFiles, setAiFiles] = useState<Array<{ file: File; id: string }>>([]);
   const [extractionLogs, setExtractionLogs] = useState<string[]>([]);
-  const [isAiDragging, setIsAiDragging] = useState(false);
   const [aiProgress, setAiProgress] = useState(0);
-  const [extractedPreview, setExtractedPreview] = useState<Record<string, string> | null>(null);
   const [extractionStatus, setExtractionStatus] = useState<'idle' | 'processing' | 'success' | 'failed'>('idle');
 
-  interface AiSummaryData {
-    company: Record<string, string>;
-    companySource: Record<string, 'file' | 'carried'>;
-    pricing: Record<string, string>;
-    hasZoneData: boolean;
-    zoneCount: number;
-    totalPincodes: number;
-    hasPricingData: boolean;
-  }
-  const [aiSummaryData, setAiSummaryData] = useState<AiSummaryData | null>(null);
 
   // Business (GST-backed company) vs Individual (owner-operator, no GST) —
   // mirrors the shipper signup's "I AM A" toggle. Individual drops the GST
   // field/lookup and the merged Company Contact Name field in favour of
   // separate First/Last Name inputs; Logistics Network, Employee Details,
   // Pincodes Served and Fleet Size stay the same for both.
-  const [accountType, setAccountType] = useState<'business' | 'individual'>('business');
+  // Sign-up is Business only now; the Individual branches below are kept for existing accounts' shared code paths.
+  const [accountType] = useState<'business' | 'individual'>('business');
   // Transporter or aggregator (a business that sells several couriers, e.g. Shipshopy). An invite link can pre-choose it with
   // ?type=aggregator. An aggregator skips the rate steps: it adds each courier's login next, and each courier brings its own rates.
   const [orgType, setOrgType] = useState<'transporter' | 'aggregator'>(() => {
@@ -662,7 +568,8 @@ export default function SignUpPage() {
   // which point the three employee fields are cleared to blank so the user
   // types employee-specific details from scratch instead of editing a
   // pre-filled copy of the company's.
-  const [employeeSameAsCompany, setEmployeeSameAsCompany] = useState(true);
+  // No employee panel on sign-up any more: the on-ground contact always mirrors the company contact (editable on Profile).
+  const [employeeSameAsCompany] = useState(true);
   const wasEmployeeSameAsCompanyRef = useRef(employeeSameAsCompany);
 
   useEffect(() => {
@@ -713,21 +620,6 @@ export default function SignUpPage() {
     setFormData(prev => (prev.companyContactName === merged ? prev : { ...prev, companyContactName: merged }));
   }, [accountType, formData.firstName, formData.lastName]);
 
-  // Switching to Individual clears GST (and anything the GST lookup already
-  // filled in) — an individual account has no GSTIN to autofill from. Logistics
-  // Network is left as-is (unlocked) — an individual/owner-operator can still
-  // be a franchise partner of a courier network, same as Business. Company
-  // logo and Employee Details still don't apply to an individual, so those
-  // stay cleared/collapsed.
-  const handleSwitchToIndividual = () => {
-    setAccountType('individual');
-    setFormData(prev => ({ ...prev, gstNo: '' }));
-    setErrors(prev => ({ ...prev, gstNo: undefined, companyContactName: undefined }));
-    setShowLogoUpload(false);
-    setLogoFile(null);
-    setLogoPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null; });
-  };
-
   const navigate = useNavigate();
 
   // ─── GST Autofill ──────────────────────────────────────────────────────────
@@ -745,9 +637,8 @@ export default function SignUpPage() {
       .catch(() => { /* best-effort; Continue re-checks */ });
     return () => { cancelled = true; };
   }, [formData.gstNo, accountType]);
-  const [gstFocused, setGstFocused] = useState(false);
+  const [, setGstFocused] = useState(false);
   const appliedGstinRef = useRef<string | null>(null);
-  const aiAbortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     gstLookup.lookup(formData.gstNo || '', {
@@ -822,22 +713,6 @@ export default function SignUpPage() {
     gstLookup.dismissConflictPanel();
   }, [gstLookup]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Switch to Manual mode from the Page 2 route-selection screen. Page 1's
-  // details (formData) are already filled in and confirmed by this point —
-  // unlike the old flow, this must NOT reset them or drop back to currentStep 0
-  // (that's Page 1 itself now). Only clears validation cruft from any AI route
-  // detour and ensures we're parked on the Page 2 step.
-  const resetToManual = () => {
-    setErrors({});
-    setTouched({});
-    setCurrentStep(1);
-    setOnboardingMode('manual');
-    // A prior AI-extraction attempt in this browser may have set this and
-    // never cleared it (e.g. the user bailed out before reaching AddPrice) —
-    // the manual flow creates the transporter itself and must not leave
-    // AddPrice thinking an AI-deferred creation is still pending.
-    localStorage.removeItem('transporter_pending_creation');
-  };
 
   // Save to localStorage when state changes
   useEffect(() => {
@@ -1010,580 +885,11 @@ export default function SignUpPage() {
     return () => { cancelled = true; };
   }, [file]);
 
-  // --- AI Document Extraction Functions ---
-  const appendLog = (line: string) => {
-    setExtractionLogs(prev => [...prev, line]);
-    setTimeout(() => {
-      const el = document.getElementById('ai-console');
-      if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    }, 50);
-  };
 
-  const MAX_AI_FILES = 3;
 
-  const handleAiFilesAdd = (incoming: FileList | File[]) => {
-    const arr = Array.from(incoming);
-    const ACCEPTED = new Set(['.xlsx', '.xls', '.csv', '.pdf', '.png', '.jpg', '.jpeg', '.docx', '.doc', '.pptx', '.ppt', '.json', '.tiff', '.bmp', '.webp']);
-    const next: Array<{ file: File; id: string }> = [];
-    let remainingSlots = MAX_AI_FILES - aiFiles.length;
-    for (const f of arr) {
-      if (remainingSlots <= 0) {
-        toast.error(`You can only upload up to ${MAX_AI_FILES} files. "${f.name}" was skipped.`);
-        continue;
-      }
-      const ext = '.' + f.name.split('.').pop()!.toLowerCase();
-      if (!ACCEPTED.has(ext)) {
-        toast.error(`"${f.name}" isn't a supported file type.`);
-        continue;
-      }
-      if (f.size > 10 * 1024 * 1024) {
-        toast.error(`"${f.name}" is too big — files must be under 10 MB.`);
-        continue;
-      }
-      next.push({ file: f, id: Math.random().toString(36).slice(2) });
-      remainingSlots--;
-    }
-    setAiFiles(prev => [...prev, ...next]);
-  };
 
-  const startAiExtraction = async () => {
-    if (aiFiles.length === 0) {
-      toast.error('Please upload at least one file first.');
-      return;
-    }
 
-    setOnboardingMode('ai_processing');
-    setExtractionStatus('processing');
-    setExtractionLogs([]);
-    setAiProgress(10);
-    appendLog(`[START] Initiating automated onboarding parser...`);
 
-    const controller = new AbortController();
-    aiAbortControllerRef.current = controller;
-
-    // Extraction workspaces are keyed by folder name on the UTSF service, so a
-    // name derived purely from the company name collides when multiple employees
-    // of the SAME company sign up — a fresh signup would reuse a prior signup's
-    // staging folder / cached UTSF output. Each signup is its own thing, so mint
-    // a real durable unique id for this attempt and use it as the workspace
-    // suffix. Accounts (customers + transporters) rely on MongoDB's `_id` as
-    // their sole unique identifier, but that doesn't exist yet at extraction
-    // time (the account is created later, at addprice), so we generate a proper
-    // UUID here rather than reuse a weak random slug. Hyphens are stripped so it
-    // survives both this slug and the service-side _safe_name() unchanged.
-    const signupId = (typeof crypto !== 'undefined' && crypto.randomUUID)
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
-    const workspaceIdSuffix = signupId.replace(/-/g, '');
-    const rawName = formData.companyName || 'New Transporter';
-    const baseName = rawName.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '').slice(0, 32) || 'transporter';
-    const safeName = `${baseName}_${workspaceIdSuffix}`;
-
-    const authToken = Cookies.get('authToken');
-    const authHeaders: Record<string, string> = authToken ? { Authorization: `Bearer ${authToken}` } : {};
-
-    try {
-      appendLog(`[INFO] Setting up temporary workspace for "${rawName}"...`);
-      const createRes = await axios.post(`${API_BASE_URL}/api/utsf-generator/transporter`, {
-        name: safeName
-      }, { headers: authHeaders, signal: controller.signal });
-      if (!createRes.data.success) {
-        throw new Error('Failed to allocate remote processing slot.');
-      }
-      setAiProgress(25);
-      appendLog(`[OK] Workspace allocated successfully.`);
-
-      appendLog(`[INFO] Uploading ${aiFiles.length} files to document intelligence pipeline...`);
-      // Remember the stored-file ids so the created account can show these files later.
-      const uploadedRateFileIds: string[] = [];
-      for (const item of aiFiles) {
-        const fd = new FormData();
-        fd.append('files', item.file);
-        // No type is sent: one file can hold company info, delivery areas AND prices at once, so the reader decides from the content.
-
-        const upRes = await axios.post(`${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/upload`, fd, { headers: authHeaders, signal: controller.signal });
-        (upRes.data?.gridfsFiles || []).forEach((g: { id: string }) => uploadedRateFileIds.push(g.id));
-        appendLog(`[OK] Uploaded "${item.file.name}"`);
-      }
-      try { localStorage.setItem('transporter_rate_file_ids', JSON.stringify(uploadedRateFileIds)); } catch { /* storage unavailable: files just won't be listed later */ }
-      setAiProgress(50);
-      appendLog(`[AI] Processing files & running OCR layout extraction...`);
-
-      const headers: Record<string, string> = { ...authHeaders };
-
-      const streamUrl = `${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/stream`;
-      const response = await fetch(streamUrl, { headers, signal: controller.signal });
-      if (!response.ok || !response.body) {
-        throw new Error('Could not establish live log streaming connection.');
-      }
-      setAiProgress(70);
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let downloadToken: string | null = null;
-
-      // Timeout: if generation takes > 8 minutes, cancel and surface a helpful error
-      const STREAM_TIMEOUT_MS = 8 * 60 * 1000;
-      let streamTimedOut = false;
-      const timeoutId = setTimeout(() => {
-        streamTimedOut = true;
-        reader.cancel();
-      }, STREAM_TIMEOUT_MS);
-
-      // Rolling progress ticks (70 → 88) so the bar moves while Flask is working
-      let progressTick = 70;
-      const progressInterval = setInterval(() => {
-        if (progressTick < 88) {
-          progressTick += 2;
-          setAiProgress(progressTick);
-        }
-      }, 15000); // +2% every 15 s
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue;
-            try {
-              const data = JSON.parse(line.slice(6));
-              if (typeof data === 'string') {
-                appendLog(`> ${data}`);
-              } else if (data.__done__) {
-                if (data.exitCode === 0) {
-                  downloadToken = data.downloadToken || null;
-                  appendLog('[DONE] AI extraction pipeline completed successfully.');
-                } else {
-                  throw new Error('Extraction engine reported an execution error.');
-                }
-              } else if (data.companyName) {
-                appendLog(`[INFO] Detected Vendor details: ${data.companyName}`);
-              }
-            } catch (e) {
-              if (!(e instanceof SyntaxError)) throw e;
-            }
-          }
-        }
-      } finally {
-        clearTimeout(timeoutId);
-        clearInterval(progressInterval);
-      }
-
-      if (streamTimedOut) {
-        throw new Error(
-          'Generation timed out after 8 minutes. Large pincode files can take a while — ' +
-          'try splitting the file or reducing rows, then retry.'
-        );
-      }
-
-      setAiProgress(90);
-      if (!downloadToken) {
-        throw new Error('Failed to retrieve generation token.');
-      }
-
-      appendLog(`[INFO] Fetching extracted profile data...`);
-      const utsfRes = await axios.get(`${API_BASE_URL}/api/utsf-generator/output/file/${downloadToken}`, { signal: controller.signal });
-      const utsf = utsfRes.data;
-
-      appendLog(`[OK] Data retrieved. Syncing profile to form fields...`);
-
-      // UTSF v2 stores profile fields under meta, not basics
-      const meta = utsf.meta || {};
-      const basics = utsf.basics || {};  // legacy fallback
-
-      // Every field below falls back to whatever Page 1 already collected/resolved
-      // (GST lookup, pincode lookup, or direct user input) before falling back to
-      // empty — AI extraction should only ever *add* data, never erase fields the
-      // user already correctly filled in just because the uploaded document
-      // (usually just a pricing sheet) doesn't happen to restate them. `pick`
-      // also records WHERE each value came from, so the summary screen can be
-      // honest about what this specific upload actually contained vs. what's
-      // just carried over from an earlier step/session.
-      const pick = (docVal: unknown, formVal: string): { value: string; source: 'file' | 'carried' } | null => {
-        // Page 1's already-resolved value (GST lookup, pincode lookup, or direct
-        // user input) always wins over the uploaded document — a rate-card PDF
-        // is not the source of truth for who the transporter is. The document
-        // only fills in fields Page 1 left blank.
-        if (formVal) return { value: formVal, source: 'carried' };
-        if (docVal !== undefined && docVal !== null && String(docVal).trim() !== '') {
-          return { value: String(docVal), source: 'file' };
-        }
-        return null;
-      };
-
-      const companyNameF = pick(meta.companyName || utsf.companyName || basics.companyName, formData.companyName);
-      const emailF = pick(meta.contactEmail || meta.email || basics.email || basics.primaryContactEmail || utsf.primaryContactEmail, formData.email);
-      const phoneF = pick(meta.contactPhone || meta.phone || basics.phone || basics.primaryContactPhone || utsf.primaryContactPhone, formData.phone);
-      const gstNoF = pick(meta.gstNo || basics.gstNo || utsf.gstNo, formData.gstNo);
-      const addressF = pick(meta.address || basics.address, formData.address);
-      const stateNameF = pick(meta.state || meta.stateName || basics.state || basics.stateName, formData.stateName);
-      const pincodeF = pick(meta.pincode || basics.pincode, formData.pincode);
-      const websiteLinkF = pick(meta.website || meta.websiteLink || basics.websiteLink, formData.websiteLink);
-      // meta.transportMode (LTL/FTL/B2C/surface/air) is NOT the same field as
-      // formData.deliveryMode (Road/Air/Rail — the actual selector on Page 1),
-      // and the UTSF schema hardcodes "LTL" as its default for every profile
-      // regardless of what was uploaded (see fc4_schema.py UTSF_EMPTY_TEMPLATE) —
-      // there is no way to tell a genuinely-extracted mode from that baked-in
-      // default. So it's deliberately never surfaced here or merged into
-      // formData.deliveryMode; Page 1's own value (typed by the user) stands.
-
-      const companyName = companyNameF?.value || '';
-      const email = emailF?.value || '';
-      const phone = phoneF?.value || '';
-      const gstNo = gstNoF?.value || '';
-      const address = addressF?.value || '';
-      const stateName = stateNameF?.value || '';
-      const pincode = pincodeF?.value || '';
-      const experience = meta.experience || basics.experience || '';
-      const officeStart = meta.officeStart || basics.officeStart || '09:00';
-      const officeEnd = meta.officeEnd || basics.officeEnd || '18:00';
-      const websiteLink = websiteLinkF?.value || '';
-
-      const numTrucks = meta.numTrucks || meta.fleetSize || basics.numTrucks || basics.fleetSize || '';
-      const maxLoading = meta.maxLoading || meta.maxCap || basics.maxLoading || basics.maxCap || '';
-      const turnover = meta.turnover || basics.turnover || '';
-      const customerNetwork = meta.customerNetwork || basics.customerNetwork || 'B2B';
-
-      setFormData(prev => ({
-        ...prev,
-        companyName,
-        email,
-        phone,
-        gstNo,
-        address,
-        stateName,
-        pincode,
-        experience: String(experience),
-        officeStart,
-        officeEnd,
-        websiteLink,
-        numTrucks: String(numTrucks),
-        maxLoading: String(maxLoading),
-        turnover: String(turnover),
-        customerNetwork
-      }));
-
-      setAiProgress(100);
-
-      // Build company preview for the AI summary screen — plus a parallel map
-      // recording whether each value actually came from this upload ("file")
-      // or is just carried over from an earlier step ("carried"), so the UI
-      // never implies the AI read something it didn't.
-      const preview: Record<string, string> = {};
-      const previewSource: Record<string, 'file' | 'carried'> = {};
-      const addPreview = (label: string, field: { value: string; source: 'file' | 'carried' } | null) => {
-        if (!field) return;
-        preview[label] = field.value;
-        previewSource[label] = field.source;
-      };
-      addPreview('Company', companyNameF);
-      addPreview('Email', emailF);
-      addPreview('Phone', phoneF);
-      addPreview('GST', gstNoF);
-      addPreview('State', stateNameF);
-      addPreview('Pincode', pincodeF);
-      addPreview('Address', addressF);
-      addPreview('Website', websiteLinkF);
-      setExtractedPreview(Object.keys(preview).length > 0 ? preview : null);
-
-      // ── Extract pricing schedule from UTSF output ──
-      appendLog('[INFO] Extracting pricing schedule from documents...');
-      // UTSF v2.1 stores rates in utsf.pricing.priceRate (not utsf.prices.priceRate)
-      // Complex charges use {v, f} format (not {variable, fixed})
-      const rawPR = utsf.pricing?.priceRate || utsf.prices?.priceRate || utsf.priceRate || {};
-      const cv = (c: any, k: 'v' | 'variable') => Number(c?.[k] ?? c?.[k === 'v' ? 'variable' : 'v'] ?? 0);
-      const cf = (c: any, k: 'f' | 'fixed') => Number(c?.[k] ?? c?.[k === 'f' ? 'fixed' : 'f'] ?? 0);
-
-      // The generator emits schema-required {v,f}/0 placeholders for every
-      // charge the source document never mentioned (e.g. minWeight defaults to
-      // 0.5, divisor/kFactor to 5000) — those are NOT vendor-quoted data, just
-      // shape filler. `_chargeFieldsFromSource` (fc4_encoder.py) is the
-      // generator's own record of which fields it actually found in your
-      // upload; anything not in it gets zeroed here so it reads as "not
-      // provided" (blank in the price form) instead of a fabricated number.
-      // Note: divisor/kFactor has no source-tracking key at all — it's always
-      // schema filler, so it's always zeroed regardless.
-      const sourcedFields: string[] = Array.isArray(utsf._chargeFieldsFromSource) ? utsf._chargeFieldsFromSource : [];
-      const fromSource = (key: string) => sourcedFields.includes(key);
-
-      const extractedPR = {
-        minWeight: fromSource('minWeight') ? Number(rawPR.minWeight || rawPR.minChargableWeight || 0) : 0,
-        docketCharges: fromSource('docketCharges') ? Number(rawPR.docketCharges || 0) : 0,
-        fuel: fromSource('fuel') ? Number(rawPR.fuel || rawPR.fuelSurcharge || rawPR.fuelCharge || 0) : 0,
-        rovCharges: fromSource('rovCharges') ? { variable: cv(rawPR.rovCharges, 'v'), fixed: cf(rawPR.rovCharges, 'f') } : { variable: 0, fixed: 0 },
-        insuranceCharges: fromSource('insuranceCharges') ? { variable: cv(rawPR.insuranceCharges, 'v'), fixed: cf(rawPR.insuranceCharges, 'f') } : { variable: 0, fixed: 0 },
-        odaCharges: fromSource('odaCharges') ? { variable: cv(rawPR.odaCharges, 'v'), fixed: cf(rawPR.odaCharges, 'f') } : { variable: 0, fixed: 0 },
-        codCharges: fromSource('codCharges') ? { variable: cv(rawPR.codCharges, 'v'), fixed: cf(rawPR.codCharges, 'f') } : { variable: 0, fixed: 0 },
-        prepaidCharges: fromSource('prepaidCharges') ? { variable: cv(rawPR.prepaidCharges, 'v'), fixed: cf(rawPR.prepaidCharges, 'f') } : { variable: 0, fixed: 0 },
-        topayCharges: fromSource('topayCharges') ? { variable: cv(rawPR.topayCharges, 'v'), fixed: cf(rawPR.topayCharges, 'f') } : { variable: 0, fixed: 0 },
-        handlingCharges: fromSource('handlingCharges')
-          ? { variable: cv(rawPR.handlingCharges, 'v'), fixed: cf(rawPR.handlingCharges, 'f'), thresholdWeight: Number(rawPR.handlingCharges?.thresholdWeight || 0) }
-          : { variable: 0, fixed: 0, thresholdWeight: 0 },
-        fmCharges: fromSource('fmCharges') ? { variable: cv(rawPR.fmCharges, 'v'), fixed: cf(rawPR.fmCharges, 'f') } : { variable: 0, fixed: 0 },
-        appointmentCharges: fromSource('appointmentCharges') ? { variable: cv(rawPR.appointmentCharges, 'v'), fixed: cf(rawPR.appointmentCharges, 'f') } : { variable: 0, fixed: 0 },
-        // Divisor only when the document itself stated one (extractor now tracks it as 'divisor'); else 0 = untouched default.
-        // (keys are added only when sourced, so an untouched upload produces exactly the object it did before)
-        ...(fromSource('divisor') ? { divisor: Number(rawPR.divisor || rawPR.kFactor || 0) } : {}),
-        kFactor: fromSource('divisor') ? Number(rawPR.kFactor || rawPR.divisor || 0) : 0,
-        minCharges: fromSource('minCharges') ? Number(rawPR.minCharges || 0) : 0,
-        greenTax: fromSource('greenTax') ? Number(rawPR.greenTax || 0) : 0,
-        daccCharges: fromSource('daccCharges') ? Number(rawPR.daccCharges || 0) : 0,
-        miscellanousCharges: fromSource('miscCharges') ? Number(rawPR.miscellanousCharges || rawPR.miscCharges || 0) : 0,
-        // GST % goes straight into the price form's GST row (same key AddPrice uses).
-        ...(fromSource('gst') ? { gstPct: { variable: Number(rawPR.gst || rawPR.gstPercent || 0), fixed: 0 } } : {}),
-      };
-
-      // Based on what the generator actually found in the source, not on
-      // whether a (possibly-zeroed) value happens to be > 0 — a vendor
-      // genuinely quoting "₹0 docket fee" is still real sourced data.
-      const PRICING_RELEVANT_FIELDS = [
-        'minWeight', 'docketCharges', 'fuel', 'rovCharges', 'insuranceCharges',
-        'odaCharges', 'codCharges', 'prepaidCharges', 'topayCharges',
-        'handlingCharges', 'fmCharges', 'appointmentCharges', 'minCharges',
-        'greenTax', 'daccCharges', 'miscCharges', 'gst',
-      ];
-      const hasPricingData = sourcedFields.some(f => PRICING_RELEVANT_FIELDS.includes(f));
-
-      if (hasPricingData) {
-        localStorage.setItem('transporter_extracted_price_rate', JSON.stringify(extractedPR));
-        appendLog(`[OK] Pricing schedule extracted — Docket ₹${extractedPR.docketCharges}, Fuel ${extractedPR.fuel}%, Min.Wt ${extractedPR.minWeight}kg`);
-      } else {
-        appendLog('[INFO] No structured pricing data detected in documents. Manual entry required for charges.');
-      }
-
-      if (Array.isArray(utsf._serviceabilityAssumed?.zones) && utsf._serviceabilityAssumed.zones.length) {
-        const z = utsf._serviceabilityAssumed.zones.join(', ');
-        appendLog(`[WARN] No pincode list found - assumed full coverage of zones ${z}. Please check your service area.`);
-        toast(`No pincode list in your documents, so we assumed you serve all of zones ${z}. Please check this on the next screen.`, { duration: 9000 });
-      }
-
-      // Zone / serviceability summary
-      const serviceability = utsf.serviceability || {};
-      const zoneLabelsFromUtsf = Object.keys(serviceability);
-      const zoneCount = zoneLabelsFromUtsf.length;
-      // Use stats.totalPincodes if available, otherwise count all singles across zones
-      const totalPincodes = utsf.stats?.totalPincodes
-        || utsf.stats?.totalServedPincodes
-        || zoneLabelsFromUtsf.reduce((sum, z) => {
-          const entry = serviceability[z];
-          return sum + (entry.servedCount || 0) + (entry.odaCount || 0);
-        }, 0);
-
-      // Range expansion — servedRanges/odaRanges/crossZoneRanges are the UTSF
-      // encoder's compressed form for 3+ CONSECUTIVE pincodes ({s,e}
-      // start/end pairs), which is how most real coverage is stored (postal
-      // codes cluster). Reading only *Singles here silently dropped every
-      // range-compressed pincode — e.g. DB Shenker's 20,226-pincode file only
-      // produced 6,991 singles; the other ~12,400 were sitting in
-      // servedRanges/odaRanges and never made it into the saved transporter.
-      const expandRanges = (ranges: Array<{ s: number; e: number }> | undefined): number[] => {
-        const out: number[] = [];
-        for (const r of ranges || []) {
-          if (r == null || r.s == null || r.e == null) continue;
-          for (let p = r.s; p <= r.e; p++) out.push(p);
-        }
-        return out;
-      };
-
-      // Verified against the raw UTSF output: per zone, servedCount ===
-      // (servedSingles+servedRanges) + (crossZoneSingles+crossZoneRanges) —
-      // crossZone* holds pincodes the vendor serves under this zone label
-      // even though the pincode's canonical/master zone differs, and is a
-      // genuinely separate, ADDITIVE set from served (not overlapping).
-      // odaSingles/odaRanges, however, are a full SUBSET of served+crossZone
-      // (every ODA pincode is also a served pincode, just surcharged) — so
-      // pushing them as their own separate entries, as before, created a
-      // duplicate row for every ODA pincode (once isOda:false, once
-      // isOda:true) instead of one row with isOda correctly set to true.
-      // Building a per-zone pincode->isOda lookup first, instead of pushing
-      // straight into an array, dedupes that overlap by construction. Using a
-      // plain object (not the built-in Map) — this file imports `Map` as the
-      // lucide-react location icon (see the top-of-file import + its uses on
-      // the State/Address fields below), which shadows the global Map
-      // constructor for the whole module; `new Map()` here would try to
-      // construct that icon component instead and throw "Map is not a
-      // constructor". Object keys coerce to strings anyway, so pincodes are
-      // tracked as string keys and converted back to Number on push.
-      const serviceArray: { pincode: number, isOda: boolean, zone: string }[] = [];
-      for (const zone of zoneLabelsFromUtsf) {
-        const entry = serviceability[zone];
-        const servedSingles = entry.servedSingles || entry.incl_singles || entry.includedSingles || [];
-        const servedRangePins = expandRanges(entry.servedRanges);
-        const crossZoneSingles = entry.crossZoneSingles || [];
-        const crossZoneRangePins = expandRanges(entry.crossZoneRanges);
-        const odaSingles = entry.odaSingles || [];
-        const odaRangePins = expandRanges(entry.odaRanges);
-
-        const zonePins: Record<string, boolean> = {}; // pincode (string key) -> isOda
-        for (const pin of [...servedSingles, ...servedRangePins, ...crossZoneSingles, ...crossZoneRangePins]) {
-          zonePins[String(pin)] = false;
-        }
-        for (const pin of [...odaSingles, ...odaRangePins]) {
-          zonePins[String(pin)] = true; // overwrites the false already set above
-        }
-        for (const pincodeStr of Object.keys(zonePins)) {
-          serviceArray.push({ pincode: Number(pincodeStr), isOda: zonePins[pincodeStr], zone });
-        }
-      }
-      // Store zone labels + the (small) rate matrix FIRST, before the large
-      // pincode-level serviceArray write below — a big pincode file (tens of
-      // thousands of entries, ~1MB+ JSON) can silently throw
-      // QuotaExceededError against localStorage/sessionStorage's few-MB
-      // per-origin cap, especially after a long testing session's worth of
-      // accumulated leftover keys. None of these writes were try/caught, so
-      // that throw aborted the function before ever reaching whichever write
-      // came after it — zones-added-but-rates-empty is exactly what that
-      // looks like from the UI. Rates are the more critical, much smaller
-      // payload (13×13 numbers vs. 20,000+ pincode objects), so they now go
-      // first and are wrapped so a later quota failure can't take them down
-      // with it.
-      if (zoneLabelsFromUtsf.length > 0) {
-        try {
-          sessionStorage.setItem('zones', JSON.stringify(zoneLabelsFromUtsf));
-          // Build the zone rate matrix skeleton from UTSF zoneRates (if available)
-          const utsfZoneRates = utsf.pricing?.zoneRates || {};
-          if (Object.keys(utsfZoneRates).length > 0) {
-            const matrix = zoneLabelsFromUtsf.map(from =>
-              zoneLabelsFromUtsf.map(to => utsfZoneRates[from]?.[to] || 0)
-            );
-            localStorage.setItem('transporter_zone_rates', JSON.stringify({ labels: zoneLabelsFromUtsf, matrix }));
-          } else if (zoneLabelsFromUtsf.length >= 2) {
-            // The backend found zones but no rates (e.g. a single-origin
-            // "Zone + Unit Price" sheet). Read the uploaded Excel/CSV itself.
-            for (const gf of aiFiles) {
-              if (!/\.(xlsx|xls|csv)$/i.test(gf.file.name)) continue;
-              const matrix = await tryReadZoneMatrixFromFile(gf.file, zoneLabelsFromUtsf, resolveOriginPincode(formData.pincode, formData.employeeAddress));
-              if (matrix) {
-                localStorage.setItem('transporter_zone_rates', JSON.stringify({ labels: zoneLabelsFromUtsf, matrix }));
-                appendLog(`[OK] Zone rates read from "${gf.file.name}" — if it lists prices from a single origin, only that origin's row is filled; add other origins' rows if you ship from them.`);
-                break;
-              }
-            }
-          }
-        } catch (storageErr) {
-          console.error('[AI extraction] Failed to store zone labels/rates:', storageErr);
-        }
-      }
-
-      if (serviceArray.length > 0) {
-        try {
-          localStorage.setItem('transporter_extracted_service', JSON.stringify(serviceArray));
-          // Same shared key the manual-upload path writes — AddPrice's zone
-          // summary reads from here regardless of which onboarding route was used.
-          sessionStorage.setItem('transporter_zone_pincode_data', JSON.stringify(serviceArray));
-        } catch (storageErr) {
-          // Large files (tens of thousands of pincodes) can exceed the
-          // localStorage/sessionStorage quota — non-fatal: zone labels and
-          // rates above are unaffected, and setUploadedService below still
-          // keeps the data usable in-memory for this page's own zone summary.
-          console.error('[AI extraction] Failed to store pincode-level service data (likely storage quota):', storageErr);
-        }
-        // Keep the `zones` derivation (used at final submit) in sync too —
-        // otherwise the AI path hits the exact same "zones wiped at submit" bug.
-        setUploadedService(serviceArray);
-      }
-      // Store company name for AddPrice's transporter display
-      if (companyName) sessionStorage.setItem('companyName', companyName);
-
-      // Build pricing summary chips for the summary screen
-      const pricingSummary: Record<string, string> = {};
-      if (extractedPR.minWeight > 0) pricingSummary['Min. Chargeable Wt.'] = `${extractedPR.minWeight} kg`;
-      if (extractedPR.docketCharges > 0) pricingSummary['Docket Charges'] = `₹${extractedPR.docketCharges}`;
-      if (extractedPR.fuel > 0) pricingSummary['Fuel Surcharge'] = `${extractedPR.fuel}%`;
-      if (extractedPR.rovCharges.variable > 0) pricingSummary['ROV (Variable)'] = `${extractedPR.rovCharges.variable}%`;
-      if (extractedPR.rovCharges.fixed > 0) pricingSummary['ROV (Fixed)'] = `₹${extractedPR.rovCharges.fixed}`;
-      if (extractedPR.odaCharges.variable > 0 || extractedPR.odaCharges.fixed > 0)
-        pricingSummary['ODA Charges'] = `${extractedPR.odaCharges.variable}% + ₹${extractedPR.odaCharges.fixed}`;
-      if (extractedPR.insuranceCharges.variable > 0)
-        pricingSummary['Insurance (Variable)'] = `${extractedPR.insuranceCharges.variable}%`;
-      // Divisor/kFactor is never shown — the generator has no way to mark it as
-      // genuinely sourced (see extractedPR.kFactor above), so it's always 0/schema
-      // filler here and would be misleading to display as "extracted".
-
-      setAiSummaryData({
-        company: preview,
-        companySource: previewSource,
-        pricing: pricingSummary,
-        hasZoneData: zoneCount > 0,
-        zoneCount,
-        totalPincodes,
-        hasPricingData,
-      });
-
-      setExtractionStatus('success');
-
-      // The user is no longer on this page by the time we get here — navigation
-      // to /addprice already happened the instant they clicked "Yes, Read My
-      // Files Now" (see startAiExtractionAndContinue). All that's left to do is
-      // record that extraction finished so AddPrice's polling picks it up; it
-      // reads the same localStorage keys already written above (company/price/
-      // zone data) plus this status flag to know when to stop waiting.
-      localStorage.setItem('transporter_ai_extraction_status', zoneCount > 0 ? 'success' : 'failed');
-      if (zoneCount > 0) {
-        toast.success('Documents read successfully — your details are ready to review.');
-      } else {
-        appendLog('[WARN] No service zones found in the uploaded documents.');
-        toast.error('Could not find any service zones in your documents — you can fill them in manually.');
-      }
-    } catch (err: any) {
-      // User clicked Cancel mid-process — cancelAiExtraction() already reset the
-      // screen back to the upload state, so don't surface this as a failure.
-      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || err?.name === 'AbortError' || axios.isCancel(err)) {
-        localStorage.setItem('transporter_ai_extraction_status', 'failed');
-        return;
-      }
-      const serverMsg = err?.response?.data?.message || err?.response?.data?.error;
-      const detail = serverMsg || err?.message || String(err);
-      appendLog(`[ERROR] ${detail}`);
-      toast.error(`Ingestion failed: ${detail}`, { duration: 6000 });
-      localStorage.setItem('transporter_ai_extraction_status', 'failed');
-      setAiProgress(0);
-      setExtractionStatus('failed');
-    }
-  };
-
-  // Fires when "Yes, Read My Files Now" is clicked — leaves this page
-  // immediately instead of waiting here for extraction to finish. Vendor
-  // creation itself is deferred all the way to AddPrice's final "Save &
-  // Continue" (see AddPrice.tsx handleSubmit), by which point extraction has
-  // long since completed in the background — so nothing incomplete ever gets
-  // written to the database. startAiExtraction() is intentionally NOT
-  // awaited: it keeps running after this component unmounts (localStorage
-  // writes don't depend on the component being mounted), and AddPrice picks
-  // up its results by polling the same localStorage keys.
-  const startAiExtractionAndContinue = () => {
-    if (aiFiles.length === 0) {
-      toast.error('Please upload at least one file first.');
-      return;
-    }
-    // A NEW extraction is genuinely starting right now. Drop the last read's
-    // output and any pricing left by a DIFFERENT company (?new_session=1 alone
-    // isn't reliable for paths like resuming a session or going Back from
-    // /addprice) — but keep what THIS company's user already typed into the
-    // charges table / zone matrix, so a document that then fails to parse
-    // doesn't leave them with an empty table. See utils/pricingDraft.ts.
-    preparePricingForNewExtraction(formData.gstNo);
-    localStorage.setItem('transporter_pending_creation', 'true');
-    localStorage.setItem('transporter_ai_extraction_status', 'processing');
-    startAiExtraction();
-    navigate('/addprice');
-  };
-
-  // Stop an in-flight extraction without leaving the upload page — aborts every
-  // pending request/stream read and puts the screen back to the upload state
-  // (files kept, so the user can just hit "Yes, Read My Files Now" again).
-  const cancelAiExtraction = () => {
-    aiAbortControllerRef.current?.abort();
-    aiAbortControllerRef.current = null;
-    setOnboardingMode('ai_upload');
-    setExtractionStatus('idle');
-    setAiProgress(0);
-    setExtractionLogs([]);
-  };
 
   // --- Handlers ---
   const handleFormChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -1591,9 +897,9 @@ export default function SignUpPage() {
 
     // Dynamic constraints, space stripping, character length clamping
     if (id === 'companyName') {
-      if (value.length > 40) {
-        setErrors(prev => ({ ...prev, companyName: "Company name cannot exceed 40 characters" }));
-        value = value.slice(0, 40);
+      if (value.length > 100) {
+        setErrors(prev => ({ ...prev, companyName: "Company name cannot exceed 100 characters" }));
+        value = value.slice(0, 100);
       } else {
         setErrors(prev => ({ ...prev, companyName: undefined }));
       }
@@ -1609,7 +915,7 @@ export default function SignUpPage() {
     }
 
     if (id === 'companyContactName' || id === 'employeeName' || id === 'firstName' || id === 'lastName') {
-      value = value.replace(/[^a-zA-Z\s]/g, '');
+      value = value.replace(/[^a-zA-Z\s.'-]/g, '');
     }
 
     if (id === 'employeeAddress') {
@@ -1620,16 +926,12 @@ export default function SignUpPage() {
     }
 
     if (id === 'email') {
-      // "@" is the only special character permitted in the local/domain text —
-      // dots are kept too since a valid domain suffix (.com, .in, etc.) is
-      // structurally impossible without one.
-      value = value.replace(/[^a-zA-Z0-9@.]/g, '');
-      if (value.length > 30) {
-        setErrors(prev => ({ ...prev, email: "Email cannot exceed 30 characters" }));
-        value = value.slice(0, 30);
-      } else {
-        setErrors(prev => ({ ...prev, email: undefined }));
-      }
+      // Only spaces are dropped while typing. Real addresses use - _ + and
+      // long domains (ram_k@shree-logistics.in); the old letters/digits/@/.
+      // filter and 30-char cap silently saved a different, wrong address.
+      // Format is checked on submit with the same rule the backend uses.
+      value = value.replace(/\s/g, '').slice(0, EMAIL_MAX);
+      setErrors(prev => ({ ...prev, email: undefined }));
     }
 
     if (id === 'phone' || id === 'whatsapp' || id === 'employeePhone') {
@@ -1814,20 +1116,12 @@ export default function SignUpPage() {
     // Email validation — optional for Individual (owner-operators mostly sign
     // up via phone); still validated for format when they do provide one.
     // Business accounts keep it required.
-    const emailLower = data.email.toLowerCase();
-    const hasSpace = /\s/.test(data.email);
-    const validDomain = /\.(com|co|in|net|org|edu|gov|mil|us|info|biz)(\.[a-z]{2})?$/i.test(emailLower);
-
     if (!data.email) {
       if (accountType === 'business') newErrors.email = "Email is required";
-    } else if (hasSpace) {
+    } else if (/\s/.test(data.email)) {
       newErrors.email = "Email cannot contain spaces";
-    } else if (/[^a-zA-Z0-9@.]/.test(data.email)) {
-      newErrors.email = "Email can only contain letters, numbers, and @";
-    } else if (data.email.length > 30) {
-      newErrors.email = "Email cannot exceed 30 characters";
-    } else if (!emailLower.includes('@') || !validDomain) {
-      newErrors.email = "Enter a valid email address with a valid domain suffix (.com, .co, .in, etc.)";
+    } else if (!EMAIL_RE.test(data.email)) {
+      newErrors.email = "Enter a valid email address, e.g. name@company.in";
     }
 
     if (!data.password) {
@@ -1925,19 +1219,10 @@ export default function SignUpPage() {
       newErrors.employeeAddress = "Employee office address cannot exceed 200 characters";
     }
 
-    // Trucks / pincodes-served validation — Business-only. Individual/owner-
-    // operators no longer collect these on Step 1 (see field removal above).
-    if (accountType === 'business') {
-      const trucksNum = Number(data.numTrucks);
-      if (!data.numTrucks) {
-        newErrors.numTrucks = "Number of trucks is required";
-      } else if (trucksNum <= 0) {
-        newErrors.numTrucks = "Enter valid number of trucks";
-      } else if (trucksNum > 10000) {
-        newErrors.numTrucks = "Total Fleet Size cannot exceed 10000";
-      }
-
-      if (!data.pincodesServedRange) newErrors.pincodesServedRange = "Select number of pincodes served";
+    // Fleet size / pincodes served are no longer asked on sign-up (editable later on Profile);
+    // fleet size, when typed on the manual rates form, is still capped.
+    if (data.numTrucks && Number(data.numTrucks) > 10000) {
+      newErrors.numTrucks = "Total Fleet Size cannot exceed 10000";
     }
 
     setErrors(newErrors);
@@ -2035,27 +1320,14 @@ export default function SignUpPage() {
       setCheckingAvailability(false);
     }
 
-    // An aggregator has no rate card of its own (each courier line brings its own), so it goes straight to submit.
-    if (isAggregator) { await handleSubmit(); return; }
+    // Verify first, rates after: a business account (and an aggregator, which has no rate card of its own) is created
+    // here and gets its OTP now; a business then sets its rates on /addprice, logged in (upload or fill manually).
+    if (isAggregator || accountType === 'business') { await handleSubmit(); return; }
     setCurrentStep(1);
   };
 
-  // --- File Handling ---
-  const handleDrag = (e: DragEvent<HTMLDivElement>, enter: boolean) => {
-    e.preventDefault(); e.stopPropagation(); setIsDragging(enter);
-  };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    handleDrag(e, false);
-    const uploadedFile = e.dataTransfer?.files[0];
-    if (uploadedFile?.name.endsWith('.xlsx')) setFile(uploadedFile);
-    else toast.error('Invalid file type. Please upload a .xlsx file.');
-  };
 
-  const handleFileSelect = (f: File | null) => {
-    if (f?.name.endsWith('.xlsx')) setFile(f);
-    else if (f) toast.error('Invalid file type. Please upload a .xlsx file.');
-  };
 
   // --- Final Submission ---
   // Gate: companyName/address/stateName are backend-required but never shown
@@ -2063,9 +1335,6 @@ export default function SignUpPage() {
   // extraction on Page 2 gets a second chance — checked fresh every time
   // Submit is clicked, so there's nothing to bypass by navigating back and forth.
   const handleSubmit = async () => {
-    const extractedService = localStorage.getItem('transporter_extracted_service');
-    if (!isAggregator && !file && !extractedService) return toast.error('Please select the service zone sheet.');
-
     const missing: MissingField[] = [];
     if (!formData.companyName.trim()) {
       missing.push({ id: 'companyName', label: 'Company Name', placeholder: 'Your registered company name', maxLength: 60 });
@@ -2183,24 +1452,6 @@ export default function SignUpPage() {
     try {
       const token = Cookies.get('authToken');
 
-      // Upload the optional logo first (separate GridFS endpoint — the
-      // addtransporter request only accepts an Excel `sheet`). On any failure
-      // we don't block signup; the logo just falls back to network/initials.
-      if (logoFile) {
-        try {
-          const logoFd = new FormData();
-          logoFd.append('logo', logoFile);
-          const logoRes = await axios.post(`${API_BASE_URL}/api/transporter/auth/upload-logo`, logoFd, {
-            headers: { 'Authorization': `Bearer ${token}` },
-          });
-          if (logoRes.data?.logoUrl) {
-            dataToSubmit.set('logoUrl', logoRes.data.logoUrl);
-          }
-        } catch (logoErr) {
-          console.warn('[signup] logo upload failed, continuing without logo:', logoErr);
-        }
-      }
-
       await axios.post(`${API_BASE_URL}/api/transporter/auth/addtransporter`, dataToSubmit, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -2211,7 +1462,9 @@ export default function SignUpPage() {
       // own "Verified! Welcome aboard." toast is the real completion signal
       // for them. Business accounts still go on to fill in pricing at
       // /addprice, a genuinely separate save step, so their toast stays.
-      if (accountType === 'individual' || isAggregator) {
+      // Rates come after OTP for a business with no sheet yet (see handleNextStep).
+      const otpNow = accountType === 'individual' || isAggregator || (!file && !extractedService);
+      if (otpNow) {
         toast.dismiss(toastId);
       } else {
         toast.success('Transporter added successfully!', { id: toastId });
@@ -2246,7 +1499,7 @@ export default function SignUpPage() {
       // skip that screen entirely, so this is now the only place that ever
       // sends their OTP; without it VerifyOtpPage shows "OTP sent" but none
       // ever went out.
-      if (accountType === 'individual' || isAggregator) {
+      if (otpNow) {
         try {
           await axios.post(`${API_BASE_URL}/api/transporter/auth/send-otp`, {
             email: formData.email || undefined,
@@ -2320,17 +1573,6 @@ export default function SignUpPage() {
     await submitTransporterData(pendingSubmitOverridesRef.current);
   };
 
-  const downloadTemplate = () => {
-    toast.success("Template download started!");
-    const link = document.createElement('a');
-    // FIX: This now points to a file in the `public` directory.
-    // Ensure `transporter_zone_template.xlsx` exists in your project's `/public` folder.
-    link.href = '/transporter_zone_template.xlsx';
-    link.setAttribute('download', 'transporter_zone_template.xlsx');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
 
   const renderTerminal = (status: 'processing' | 'success' | 'failed') => {
     if (!isUttamGoyal) {
@@ -2539,26 +1781,11 @@ export default function SignUpPage() {
     );
   };
 
-  const steps = ['Transporter Details', 'Upload Sheet'];
 
-  // Shared 3-stage progress indicator (Create Account -> Choose Route -> Upload/Submit),
-  // sized up for visibility and reused across every screen in the linear part of the
-  // flow (Page 1, route selection, and the manual upload step) so progress stays visible
-  // instead of only appearing on the very first screen.
-  const renderStepper = (activeIdx: number) => (
-    <div className="flex items-center gap-2">
-      {[0, 1, 2].map((idx) => (
-        <React.Fragment key={idx}>
-          {idx > 0 && <div className="h-0.5 w-5 sm:w-6 bg-slate-200 dark:bg-[#1d3f5c] rounded-full" />}
-          <span
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full text-sm sm:text-base font-bold flex items-center justify-center flex-shrink-0 transition-colors
-              ${idx === activeIdx ? 'bg-amber-500 text-white' : idx < activeIdx ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500 dark:text-[#8fb0cf]'}`}
-          >
-            {idx + 1}
-          </span>
-        </React.Fragment>
-      ))}
-    </div>
+
+  // Placed in the third slot of row 1 for a transporter, after "Couriers you sell" for an aggregator.
+  const contactPersonField = (
+    <InputField id="companyContactName" label="Contact person name" icon={<User size={16} />} value={formData.companyContactName} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('phone')} error={touched.companyContactName ? errors.companyContactName : undefined} required />
   );
 
   return (
@@ -2566,7 +1793,8 @@ export default function SignUpPage() {
       <div className="mx-auto px-2 sm:px-4 md:px-6 w-full max-w-[96%] space-y-2">
 
         <AnimatePresence mode="wait">
-          {currentStep === 0 ? (
+          {/* Only Individual has a page 2 (its lanes). Business and aggregator go straight to OTP, so an old saved step shows page 1. */}
+          {currentStep === 0 || accountType !== 'individual' ? (
             <motion.div
               key="page1"
               initial={{ opacity: 0, y: 15 }}
@@ -2574,69 +1802,26 @@ export default function SignUpPage() {
               exit={{ opacity: 0, y: -15 }}
               className="max-w-7xl mx-auto"
             >
-              <div className="grid grid-cols-1 lg:grid-cols-7 bg-white dark:bg-[#0d2438] shadow-2xl rounded-2xl overflow-hidden">
-                {/* Branding panel — shrunk from 2/5 to 2/7 of the width so the
-                    (now wider, multi-column) form below has more horizontal room */}
-                <div className="hidden lg:flex lg:col-span-2 flex-col justify-center p-6 bg-gradient-to-br from-amber-500 to-orange-600 text-white">
-                  <h1 className="text-2xl xl:text-3xl font-extrabold tracking-tight">Partner With FreightCompare</h1>
-                  <p className="mt-3 text-sm text-amber-100">
-                    Join our verified transporter network, get matched with shippers, and bid on freight that fits your fleet.
-                  </p>
-                  <div className="mt-6 flex space-x-2">
-                    <span className="w-3 h-3 rounded-full bg-amber-300"></span>
-                    <span className="w-3 h-3 rounded-full bg-amber-200"></span>
-                    <span className="w-3 h-3 rounded-full bg-amber-100"></span>
-                  </div>
-                </div>
+              <div className="bg-white dark:bg-[#0d2438] shadow-2xl rounded-2xl overflow-hidden">
+                {/* Thin accent strip replaces the old orange branding panel (bg-amber-500 follows the chosen accent). */}
+                <div className="h-1.5 bg-amber-500" />
 
-                <div className="col-span-1 lg:col-span-5 p-4 sm:p-5 flex flex-col">
+                <div className="p-4 sm:p-5 flex flex-col">
                   <div className="mb-3">
-                    {/* Single row, three columns: heading (left) / 1-2-3 step indicator
-                        (center) / Business-Individual toggle (right). GST-autofill
-                        subtitle sits on its own line below. Switching to Individual
-                        clears any entered GST and swaps the merged Company Contact Name
-                        field for First/Last Name below. */}
+                    {/* Heading (left) / step indicator (right). Sign-up is Business only:
+                        the Individual entry was removed; existing Individual accounts keep working. */}
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <h2 className="text-xl font-bold text-slate-800 dark:text-white flex-shrink-0">
-                        Create Your Transporter Account
+                        Create your transporter account
                       </h2>
-
-                      <div className="flex items-center justify-center flex-1 min-w-[120px]">
-                        {renderStepper(0)}
-                      </div>
-
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <p className="text-[10px] font-semibold text-stone-400 dark:text-[#6f93b8] uppercase tracking-wide">{accountType === 'individual' ? 'I Am An' : 'I Am A'}</p>
-                        <div className="inline-flex rounded-lg border border-stone-200 dark:border-[#1d3f5c] bg-stone-100 dark:bg-white/5 p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setAccountType('business')}
-                            className={`px-3 py-1 text-[12px] font-semibold rounded-md transition-colors ${
-                              accountType === 'business' ? 'bg-amber-500 text-white shadow' : 'text-stone-500 dark:text-[#8fb0cf] hover:text-stone-700 dark:text-[#8fb0cf]'
-                            }`}
-                          >
-                            Business
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleSwitchToIndividual}
-                            className={`px-3 py-1 text-[12px] font-semibold rounded-md transition-colors ${
-                              accountType === 'individual' ? 'bg-amber-500 text-white shadow' : 'text-stone-500 dark:text-[#8fb0cf] hover:text-stone-700 dark:text-[#8fb0cf]'
-                            }`}
-                          >
-                            Individual
-                          </button>
-                        </div>
-                      </div>
+                      {/* An aggregator submits straight from this page, so it has no later steps to show. */}
+                      {/* Company details is the only screen before OTP now; progress after it is AddPrice's "Your setup". */}
                     </div>
 
-                    <p className="text-xs font-normal text-stone-400 dark:text-[#6f93b8] mt-1">
-                      {accountType === 'business' ? '(Fill GST to autofill details)' : '(Owner-operator, no GST needed)'}
-                    </p>
                     {accountType === 'business' && (
                       <div className="mt-3 rounded-xl border border-stone-200 dark:border-[#1d3f5c] bg-stone-50 dark:bg-white/5 p-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-[#8fb0cf]">We are a</p>
+                          <p className="text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf]">We are a</p>
                           <div className="inline-flex rounded-lg border border-stone-200 dark:border-[#1d3f5c] bg-white dark:bg-white/5 p-0.5" role="radiogroup" aria-label="Transporter or aggregator">
                             {([['transporter', 'Transporter'], ['aggregator', 'Aggregator']] as const).map(([v, label]) => (
                               <button key={v} type="button" role="radio" aria-checked={orgType === v} onClick={() => chooseOrgType(v)}
@@ -2646,7 +1831,7 @@ export default function SignUpPage() {
                         </div>
                         <p className="mt-1.5 text-[11px] text-stone-500 dark:text-[#8fb0cf]">
                           {orgType === 'aggregator'
-                            ? 'An aggregator sells several couriers (for example Delhivery and Blue Dart). Tick the couriers you sell below; next you will create a separate login for each one, with its own rates and bookings.'
+                            ? 'You sell several couriers: tick them below, each gets its own login and rates.'
                             : 'A transporter runs its own vehicles or network and uploads its own rates.'}
                         </p>
                       </div>
@@ -2662,8 +1847,8 @@ export default function SignUpPage() {
                         still used by the pincode fallback effect) — this is purely how
                         they're displayed. */}
                     {accountType === 'business' && formData.companyName && !formData.address && (
-                      <div className="flex items-start gap-2.5 rounded-[10px] border border-orange-200 bg-orange-50 px-3.5 py-2.5">
-                        <CheckCircle2 className="w-[18px] h-[18px] text-orange-600 mt-0.5 flex-shrink-0" />
+                      <div className="flex items-start gap-2.5 rounded-[10px] border border-amber-200 bg-amber-50 px-3.5 py-2.5">
+                        <CheckCircle2 className="w-[18px] h-[18px] text-amber-600 mt-0.5 flex-shrink-0" />
                         <div className="min-w-0">
                           <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
                             {formData.companyName || 'Company'}{formData.gstNo && <span className="text-stone-400 dark:text-[#6f93b8] font-normal"> · {formData.gstNo}</span>}
@@ -2674,7 +1859,7 @@ export default function SignUpPage() {
                         </div>
                       </div>
                     )}
-                    {accountType === 'business' && touched.pincode && errors.pincode && (
+                    {accountType === 'business' && touched.pincode && errors.pincode && !!formData.address && (
                       <p className="-mt-1 text-xs text-red-600">Couldn't detect a pincode in the company address — {errors.pincode}</p>
                     )}
 
@@ -2685,10 +1870,10 @@ export default function SignUpPage() {
                             by the GST lookup (gstLookup effect below sets formData.pincode
                             from data.pincode directly), with a regex-extraction fallback from
                             the address text if the lookup ever omits it (see effect below). */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 items-start">
                           <div className="w-full">
-                            <label htmlFor="gstNo" className="block text-[11px] font-semibold text-stone-500 dark:text-[#8fb0cf] uppercase tracking-wide mb-1.5">
-                              GST Number<span className="text-red-500 ml-1">*</span>
+                            <label htmlFor="gstNo" className="block text-[12px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
+                              GST number
                             </label>
                             <div className="relative">
                               <span className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-[#6f93b8] pointer-events-none flex items-center justify-center">
@@ -2702,7 +1887,8 @@ export default function SignUpPage() {
                                 onBlur={(e) => { setGstFocused(false); handleBlur(e); }}
                                 onKeyDown={handleEnterToNext('companyName')}
                                 required
-                                placeholder="GST Number"
+                                placeholder="15-character GSTIN, e.g. 27ABCDE1234F1Z5"
+                                maxLength={15}
                                 className={`w-full h-[38px] pl-9 pr-9 border rounded-lg text-[13px] transition-colors duration-150
                                 bg-white dark:bg-[#0d2438] text-slate-900 dark:text-white placeholder:text-stone-400 dark:text-[#6f93b8]
                                 focus:outline-none focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400
@@ -2711,7 +1897,7 @@ export default function SignUpPage() {
                               />
                               <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                                 {gstLookup.status === 'loading' && <Loader2 className="w-4 h-4 text-amber-500 animate-spin" />}
-                                {gstLookup.status === 'success' && !gstLookup.showConflictPanel && <CheckCircle2 className="w-4 h-4 text-green-500" />}
+                                {gstLookup.status === 'success' && !gstLookup.showConflictPanel && !gstTaken && <CheckCircle2 className="w-4 h-4 text-green-500" />}
                                 {gstLookup.status === 'failed' && <AlertTriangle className="w-4 h-4 text-orange-400" />}
                                 {gstLookup.status === 'invalid' && <XCircle className="w-4 h-4 text-red-400" />}
                               </span>
@@ -2730,7 +1916,7 @@ export default function SignUpPage() {
                                 This GST number is already registered. <a href="/transporter-signin" className="underline">Sign in instead</a>
                               </p>
                             )}
-                            {gstLookup.successMessage && (
+                            {gstLookup.successMessage && !gstTaken && (
                               <p className="mt-1 text-[10.5px] text-green-600">{gstLookup.successMessage}</p>
                             )}
                             {gstLookup.errorMessage && (
@@ -2743,31 +1929,27 @@ export default function SignUpPage() {
                                 onKeep={gstLookup.dismissConflictPanel}
                               />
                             )}
-                            <button
-                              type="button"
-                              onClick={handleSwitchToIndividual}
-                              className="mt-1.5 text-[11px] font-medium text-amber-600 hover:text-amber-700 underline underline-offset-2"
-                            >
-                              Don't have a GST? Switch to Individual
-                            </button>
+                            {/* Live format check while typing; the full check (and lookup) runs at 15 characters. */}
+                            {gstLookup.status !== 'invalid' && gstLookup.status !== 'success' && !(touched.gstNo && errors.gstNo) && (
+                              formData.gstNo && !isGstinPrefix(formData.gstNo)
+                                ? <p className="mt-1 text-[10.5px] text-red-500">Format: 2 digits, 5 letters, 4 digits, 1 letter, then 3 characters ({formData.gstNo.length}/15)</p>
+                                : <p className="mt-1 text-[11px] text-amber-600">{formData.gstNo ? `${formData.gstNo.length}/15 · ` : ''}Enter GST and we'll fill your company details.</p>
+                            )}
                           </div>
                           {/* Company Name — auto-filled from the GST lookup (gstLookup effect
                               below sets formData.companyName from data.legalName), but kept
                               editable here in case the registered legal name needs a tweak. */}
-                          <InputField id="companyName" label="Company Name" icon={<Building size={16} />} maxLength={40} placeholder="Fetched from GST" value={formData.companyName} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('companyContactName')} error={touched.companyName ? errors.companyName : undefined} required />
-                          {/* Third slot: logistics network(s) / franchise umbrella(s) — now
-                              mandatory (defaults to "Independent" so there's always a valid
-                              selection, but the field can no longer be skipped/blanked).
-                              Tick-wise multi-select: a transporter can belong to more than one
-                              network at once. When "Other" is ticked, a free-text input reveals
-                              directly below within this same grid cell so the row layout stays
-                              intact. */}
+                          <InputField id="companyName" label="Company name" icon={<Building size={16} />} maxLength={100} placeholder="Fetched from GST" value={formData.companyName} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('companyContactName')} error={touched.companyName ? errors.companyName : undefined} required />
+                          {/* Third slot: an aggregator's "Couriers you sell" (required, checked in handleNextStep).
+                              A transporter isn't asked its network on sign-up any more: it stays at the
+                              default ['independent'] and is editable later. Its slot goes to Contact person. */}
+                          {isAggregator ? (
                           <div className="w-full">
                             <NetworkMultiSelect
                               id="networks"
-                              label={isAggregator ? 'Couriers you sell' : 'Logistics Network'}
+                              label="Couriers you sell"
                               icon={<Network size={16} />}
-                              options={isAggregator ? NETWORK_OPTIONS.filter((o) => o.value !== 'independent') : NETWORK_OPTIONS}
+                              options={NETWORK_OPTIONS.filter((o) => o.value !== 'independent')}
                               value={formData.networks}
                               onChange={(next) => setFormData(prev => ({ ...prev, networks: next }))}
                               required
@@ -2795,6 +1977,7 @@ export default function SignUpPage() {
                               )}
                             </AnimatePresence>
                           </div>
+                          ) : contactPersonField}
                           {/* Office address — additive, read-only view of the GST address that opens the
                               map picker on click. Reads formData.address but never writes it (or state/
                               pincode), so the GST lookup/autofill above is untouched; it only fills the
@@ -2830,34 +2013,30 @@ export default function SignUpPage() {
                               />
                             </div>
                           )}
-                        </div>
-
-                        {/* Rows 2-4 (Business) share ONE 4-column grid so the whole form —
-                            and the Continue button — stays on screen after GST autofill:
-                            Contact, Phone, WhatsApp / Email, Pincodes, Fleet / Password + 2 optional add-ons (3 equal columns). */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 items-start">
-                          <InputField id="companyContactName" label="Contact Person Name" icon={<Building size={16} />} value={formData.companyContactName} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('phone')} error={touched.companyContactName ? errors.companyContactName : undefined} required />
-                          <InputField id="phone" label="Phone Number" icon={<Phone size={16} />} type="tel" maxLength={10} placeholder="10-digit mobile number" value={formData.phone} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext('whatsapp')(e); handleBackspaceToPrev('companyContactName')(e); }} error={touched.phone ? errors.phone : undefined} required />
+                          {/* One grid for the whole form: GST, Company, Contact (or an aggregator's couriers) /
+                              address once found / Phone, WhatsApp, Email / Password. Fleet size, pincodes served,
+                              network, logo and employee details moved out of sign-up (all editable on Profile). */}
+                          {isAggregator && contactPersonField}
+                          <InputField id="phone" label="Phone number" icon={<span className="text-[13px] font-medium text-stone-500 dark:text-[#8fb0cf]">+91</span>} type="tel" maxLength={10} placeholder="10-digit mobile number" value={formData.phone} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext(sameAsPhone ? 'email' : 'whatsapp')(e); handleBackspaceToPrev('companyContactName')(e); }} error={touched.phone ? errors.phone : undefined} required />
                           <div className="w-full">
+                            {/* Hidden while "same as phone" is ticked: the effect above mirrors phone into it. */}
+                            {!sameAsPhone && (
                             <InputField
                               id="whatsapp"
-                              label="WhatsApp Number"
-                              icon={<Phone size={16} />}
+                              label="WhatsApp number"
+                              icon={<WhatsAppIcon size={16} />}
                               type="tel"
                               maxLength={10}
                               placeholder="10-digit WhatsApp number"
                               value={formData.whatsapp}
-                              onChange={(e) => {
-                                // Typing here directly stops auto-mirroring Mobile from this point on.
-                                if (sameAsPhone) setSameAsPhone(false);
-                                handleFormChange(e);
-                              }}
+                              onChange={handleFormChange}
                               onBlur={handleBlur}
                               onKeyDown={(e) => { handleEnterToNext('email')(e); handleBackspaceToPrev('phone')(e); }}
                               error={touched.whatsapp ? errors.whatsapp : undefined}
                               required
                             />
-                            <label htmlFor="sameAsPhone" className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#8fb0cf] cursor-pointer w-fit">
+                            )}
+                            <label htmlFor="sameAsPhone" className={`${sameAsPhone ? 'sm:mt-[30px]' : 'mt-1.5'} flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#8fb0cf] cursor-pointer w-fit`}>
                               <input
                                 type="checkbox"
                                 id="sameAsPhone"
@@ -2865,50 +2044,14 @@ export default function SignUpPage() {
                                 onChange={(e) => setSameAsPhone(e.target.checked)}
                                 className="h-3.5 w-3.5 rounded border-slate-300 dark:border-[#1d3f5c] text-amber-500 focus:ring-amber-400 cursor-pointer"
                               />
-                              Same as Mobile Number
+                              <WhatsAppIcon size={14} /> WhatsApp is the same as phone number
                             </label>
                           </div>
 
-                          <InputField id="email" label="Email Address" icon={<Mail size={16} />} type="email" value={formData.email} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext('pincodesServedRange')(e); handleBackspaceToPrev('whatsapp')(e); }} error={touched.email ? errors.email : undefined} required />
-                          <SelectField id="pincodesServedRange" label="Number of Pincodes Served" icon={<MapPin size={16} />} value={formData.pincodesServedRange} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('numTrucks')} error={touched.pincodesServedRange ? errors.pincodesServedRange : undefined} required>
-                            <option value="">Select Range</option>
-                            <option value="500-1000">500 - 1,000</option>
-                            <option value="1000-5000">1,000 - 5,000</option>
-                            <option value="5000-10000">5,000 - 10,000</option>
-                            <option value="10000-20000">10,000 - 20,000</option>
-                            <option value="20000+">20,000+</option>
-                          </SelectField>
-                          {/* type="text" + inputMode="numeric" instead of type="number" — number
-                            inputs let the up/down arrow keys (and scroll-wheel-while-focused)
-                            silently increment/decrement the value, which a fleet-size field
-                            has no business supporting. Digits-only filtering already happens
-                            in handleFormChange. */}
-                          <InputField id="numTrucks" label="Total Fleet Size" icon={<Truck size={16} />} type="text" inputMode="numeric" value={formData.numTrucks} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext('password')(e); }} error={touched.numTrucks ? errors.numTrucks : undefined} required />
-
-                        {/* Optional "+ Add …" toggles sit beside Password when collapsed;
-                            whichever is expanded renders its full panel below the form. */}
-                          <InputField id="password" label="Set Password" icon={<KeyRound size={16} />} type="password" maxLength={30} value={formData.password} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext()} error={touched.password ? errors.password : undefined} required />
-                          <div className="w-full pt-[22px]">
-                            {!showLogoUpload && !logoFile && (
-                              <button
-                                type="button"
-                                onClick={() => setShowLogoUpload(true)}
-                                className="w-full h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-stone-300 text-[12.5px] font-medium text-stone-500 hover:border-amber-400 hover:text-amber-600 transition-colors"
-                              >
-                                <Plus size={15} /> Add company logo <span className="text-stone-400 dark:text-[#6f93b8] font-normal">(optional)</span>
-                              </button>
-                            )}
-                          </div>
-                          <div className="w-full pt-[22px]">
-                            {!showEmployeeDetails && (
-                              <button
-                                type="button"
-                                onClick={() => setShowEmployeeDetails(true)}
-                                className="w-full h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-stone-300 text-[12.5px] font-medium text-stone-500 hover:border-amber-400 hover:text-amber-600 transition-colors"
-                              >
-                                <Plus size={15} /> Add employee details <span className="text-stone-400 dark:text-[#6f93b8] font-normal">(optional)</span>
-                              </button>
-                            )}
+                          <InputField id="email" label="Email address" icon={<Mail size={16} />} type="email" value={formData.email} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={(e) => { handleEnterToNext('password')(e); handleBackspaceToPrev(sameAsPhone ? 'phone' : 'whatsapp')(e); }} error={touched.email ? errors.email : undefined} required />
+                          <div className="w-full">
+                            <InputField id="password" label="Set password" icon={<KeyRound size={16} />} type="password" maxLength={30} value={formData.password} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext()} error={touched.password ? errors.password : undefined} required />
+                            {!(touched.password && errors.password) && <p className="mt-1 text-[11px] text-stone-400 dark:text-[#6f93b8]">6 to 30 characters</p>}
                           </div>
                         </div>
                       </>
@@ -2968,164 +2111,6 @@ export default function SignUpPage() {
                       </>
                     )}
 
-                    {/* Company Logo (optional) — display-only branding shown wherever this
-                        transporter appears. Falls back to the selected network's logo, then
-                        an initials circle, if left empty. Collapsed by default; the
-                        "+ Add company logo" trigger lives inline in Row 4 above — this only
-                        renders the expanded panel once the user opts in. Individual accounts
-                        have no company branding, so this is dropped entirely. */}
-                    {accountType === 'business' && (showLogoUpload || logoFile) && (
-                    <div className="mt-2 rounded-[10px] border border-stone-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] p-3.5">
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="block text-[11px] font-semibold text-stone-500 dark:text-[#8fb0cf] uppercase tracking-wide">
-                          Company Logo <span className="text-stone-400 dark:text-[#6f93b8] normal-case font-normal">(optional)</span>
-                        </label>
-                        {!logoFile && (
-                          <button
-                            type="button"
-                            onClick={() => setShowLogoUpload(false)}
-                            className="text-stone-400 dark:text-[#6f93b8] hover:text-stone-600 dark:text-[#8fb0cf] transition-colors"
-                            aria-label="Hide logo upload"
-                          >
-                            <XCircle size={16} />
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <div className="w-12 h-12 rounded-lg border border-stone-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] flex items-center justify-center overflow-hidden flex-shrink-0">
-                          {logoPreview
-                            ? <img src={logoPreview} alt="Logo preview" className="w-full h-full object-contain" />
-                            : <ImageIcon size={18} className="text-stone-300 dark:text-[#5c7c9a]" />}
-                        </div>
-                        <label htmlFor="logoUpload" className="inline-flex items-center gap-1.5 px-3 h-[38px] border border-stone-200 dark:border-[#1d3f5c] rounded-lg text-[12.5px] font-medium text-stone-600 dark:text-[#8fb0cf] bg-white dark:bg-[#0d2438] hover:bg-stone-50 dark:bg-[#08141f] cursor-pointer transition-colors">
-                          <UploadCloud size={15} className="text-stone-400 dark:text-[#6f93b8]" />
-                          {logoFile ? 'Change logo' : 'Upload logo'}
-                        </label>
-                        <input
-                          id="logoUpload"
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0] || null;
-                            if (f && f.size > 2 * 1024 * 1024) {
-                              toast.error('Logo must be under 2MB.');
-                              return;
-                            }
-                            setLogoFile(f);
-                            setLogoPreview(prev => { if (prev) URL.revokeObjectURL(prev); return f ? URL.createObjectURL(f) : null; });
-                          }}
-                        />
-                        {logoFile && (
-                          <button
-                            type="button"
-                            onClick={() => { setLogoFile(null); setLogoPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null; }); }}
-                            className="inline-flex items-center gap-1 text-[12px] text-stone-500 dark:text-[#8fb0cf] hover:text-red-500 transition-colors"
-                          >
-                            <Trash2 size={14} /> Remove
-                          </button>
-                        )}
-                        <span className="text-[11px] text-stone-400 dark:text-[#6f93b8]">PNG, JPG, WEBP or SVG · max 2MB</span>
-                      </div>
-                    </div>
-                    )}
-
-                    {/* Employee Details — visually distinct sub-section, separate from the
-                        company-level contact fields above. "Same as company details" mirrors
-                        Name/Phone/Address from the Contact Person Name / Phone Number /
-                        Company Address fields above until unchecked. Business only —
-                        collapsed by default; the "+ Add employee details" trigger lives
-                        inline in Row 4 above, this only renders the expanded panel.
-                        Individual accounts have no separate on-ground employee, so this is
-                        dropped entirely. */}
-                    {accountType === 'business' && showEmployeeDetails && (
-                    <div className="mt-2 rounded-[10px] border border-stone-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] p-3.5 space-y-3">
-                      <div className="flex items-center justify-between gap-3 flex-wrap">
-                        <h3 className="text-[12.5px] font-semibold text-stone-700 dark:text-[#8fb0cf] flex items-center gap-1.5">
-                          <Building size={15} className="text-stone-400 dark:text-[#6f93b8]" /> Employee Details
-                        </h3>
-                        <div className="flex items-center gap-3">
-                          <label htmlFor="employeeSameAsCompany" className="flex items-center gap-1.5 text-[11.5px] text-stone-500 dark:text-[#8fb0cf] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              id="employeeSameAsCompany"
-                              checked={employeeSameAsCompany}
-                              onChange={(e) => setEmployeeSameAsCompany(e.target.checked)}
-                              className="h-3.5 w-3.5 rounded border-stone-300 dark:border-[#1d3f5c] text-amber-500 focus:ring-amber-400 cursor-pointer"
-                            />
-                            Same as company details
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setShowEmployeeDetails(false)}
-                            className="text-stone-400 dark:text-[#6f93b8] hover:text-stone-600 dark:text-[#8fb0cf] transition-colors"
-                            aria-label="Hide employee details"
-                          >
-                            <XCircle size={16} />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
-                        <InputField id="employeeName" label="Employee Name" icon={<Building size={16} />} value={formData.employeeName} onChange={handleFormChange} onBlur={handleBlur} disabled={employeeSameAsCompany} error={touched.employeeName ? errors.employeeName : undefined} />
-                        <InputField id="employeePhone" label="Employee Phone Number" icon={<Phone size={16} />} type="tel" maxLength={10} placeholder="10-digit phone number" value={formData.employeePhone} onChange={handleFormChange} onBlur={handleBlur} disabled={employeeSameAsCompany} error={touched.employeePhone ? errors.employeePhone : undefined} />
-
-                        <div className="w-full">
-                          <label className="block text-[11px] font-semibold text-stone-500 uppercase tracking-wide mb-1.5">
-                            Employee Office Address
-                          </label>
-                          <AddressAutosuggest
-                            value={formData.employeeAddress}
-                            onChange={(text) => {
-                              // Guards a real race a code review found live: if
-                              // the user re-ticks "same as company" while a
-                              // search pick or current-location fetch is still
-                              // resolving, that late result would otherwise
-                              // land after the sync effect below already copied
-                              // in the company address, silently overwriting it
-                              // with a stale/unrelated value.
-                              if (employeeSameAsCompany) return;
-                              // Exact same sanitization handleFormChange already
-                              // applied for id === 'employeeAddress' — replicated
-                              // here directly since AddressAutosuggest's onChange
-                              // signature is (text: string), not a ChangeEvent, so
-                              // handleFormChange itself can't be reused as-is.
-                              const sanitized = text.replace(/[^a-zA-Z0-9\s,.\-/&]/g, '').slice(0, 200);
-                              setFormData(prev => ({ ...prev, employeeAddress: sanitized }));
-                            }}
-                            onResolve={() => {
-                              // No lat/lng/placeId field exists on this form or
-                              // the transporter model for this address (see this
-                              // plan's scope note) — the improved address TEXT,
-                              // via onChange above, is this field's entire
-                              // benefit.
-                            }}
-                            onBlur={() => {
-                              setTouched(prev => ({ ...prev, employeeAddress: true }));
-                              validateData(formData);
-                            }}
-                            disabled={employeeSameAsCompany}
-                            maxLength={200}
-                            placeholder="Employee's office address"
-                            className={`w-full h-[38px] border rounded-lg text-[13px] transition-colors duration-150
-                              bg-white text-slate-900 placeholder:text-stone-400
-                              focus:outline-none focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400
-                              border-stone-200 disabled:bg-stone-50 disabled:text-stone-400`}
-                          />
-                          {touched.employeeAddress && errors.employeeAddress && (
-                            <p className="mt-1 text-[11px] text-red-500">{errors.employeeAddress}</p>
-                          )}
-                        </div>
-                      </div>
-
-                      {!employeeSameAsCompany && (
-                        <p className="text-[10.5px] text-stone-400 dark:text-[#6f93b8] -mt-1">
-                          Type the address, or tap the pin icon in the field above to use your current location.
-                        </p>
-                      )}
-                    </div>
-                    )}
-
                     <div className="pt-2">
                       <button type="submit" disabled={!termsAccepted || checkingAvailability} className="w-full h-11 inline-flex items-center justify-center gap-2 bg-amber-500 text-white text-[14px] font-semibold rounded-[9px] hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500">
                         {checkingAvailability ? 'Checking…' : <>Continue <ArrowRight size={16} /></>}
@@ -3163,7 +2148,7 @@ export default function SignUpPage() {
                         />
                         <span className="text-[12.5px] text-stone-500 dark:text-[#8fb0cf] leading-snug py-0.5">
                           I agree to the{' '}
-                          <button type="button" onClick={() => setTermsModalOpen(true)} className="text-orange-600 hover:underline font-semibold">
+                          <button type="button" onClick={() => setTermsModalOpen(true)} className="text-amber-600 hover:underline font-semibold">
                             terms and conditions
                           </button>
                         </span>
@@ -3193,855 +2178,7 @@ export default function SignUpPage() {
                 }}
               />
             </motion.div>
-          ) : onboardingMode === 'selection' ? (
-            <motion.div
-              key="selection"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="max-w-4xl mx-auto"
-            >
-              <Card className="p-5 sm:p-6 text-center space-y-4 bg-gradient-to-br from-white to-slate-50/50">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1d3f5c] pb-3 mb-1 gap-2">
-                  {/* Returns to the Page 1 form (setCurrentStep(0)), not a real navigation —
-                      formData lives in this same component's state, so nothing entered on
-                      Page 1 is lost by going back to it from here. */}
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(0)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 text-slate-700 dark:text-[#8fb0cf] font-semibold text-xs rounded-lg transition-colors flex-shrink-0"
-                  >
-                    <ArrowLeft size={13} /> Back
-                  </button>
-                  <div className="hidden sm:flex items-center">
-                    {renderStepper(1)}
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="text-xs font-semibold text-slate-400 dark:text-[#6f93b8]">Onboarding Portal</span>
-                    <Truck className="text-blue-600" size={18} />
-                  </div>
-                </div>
-                <div className="flex sm:hidden items-center justify-center mb-2">
-                  {renderStepper(1)}
-                </div>
-
-                <div className="space-y-1">
-                  <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white flex items-center justify-center gap-2">
-                    <Sparkles className="text-blue-500 animate-pulse" size={20} />
-                    Select Your Onboarding Route
-                  </h2>
-                  <p className="text-slate-500 dark:text-[#8fb0cf] text-xs sm:text-sm max-w-lg mx-auto font-medium">
-                    Choose how you want to provide your transporter profile, contact, and pricing matrices.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                  {/* Route A: AI Ingestion */}
-                  <button
-                    type="button"
-                    onClick={() => setOnboardingMode('ai_upload')}
-                    className="group relative flex flex-col text-left p-5 bg-white dark:bg-[#0d2438] border border-slate-200 dark:border-[#1d3f5c] rounded-2xl shadow-sm hover:shadow-md hover:border-blue-500 transition-all duration-300 active:scale-98"
-                  >
-                    <div className="absolute top-4 right-4 p-1 bg-blue-50 text-blue-600 rounded-lg group-hover:bg-blue-100 transition-colors">
-                      <Sparkles size={14} />
-                    </div>
-                    <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl w-fit mb-3 group-hover:bg-blue-600 group-hover:text-white transition-all">
-                      <UploadCloud size={20} />
-                    </div>
-                    <h3 className="text-base font-bold text-slate-800 dark:text-white mb-1 group-hover:text-blue-600 transition-colors">
-                      ✨ AI Document Extraction
-                    </h3>
-                    <p className="text-slate-500 dark:text-[#8fb0cf] text-xs leading-relaxed">
-                      Drop your servicability (ODA if any), zone prices, company info, and charges here. Let our AI build your account automatically!
-                    </p>
-                    <span className="mt-4 text-xs font-bold text-blue-600 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                      Start AI Upload <ArrowRight size={12} />
-                    </span>
-                  </button>
-
-                  {/* Route B: Manual Onboarding */}
-                  <button
-                    type="button"
-                    onClick={resetToManual}
-                    className="group relative flex flex-col text-left p-5 bg-white dark:bg-[#0d2438] border border-slate-200 dark:border-[#1d3f5c] rounded-2xl shadow-sm hover:shadow-md hover:border-blue-500 transition-all duration-300 active:scale-98"
-                  >
-                    <div className="p-2.5 bg-slate-50 dark:bg-[#08141f] text-slate-600 dark:text-[#8fb0cf] rounded-xl w-fit mb-3 group-hover:bg-blue-600 group-hover:text-white transition-all">
-                      <Building size={20} />
-                    </div>
-                    <h3 className="text-base font-bold text-slate-800 dark:text-white mb-1 group-hover:text-blue-600 transition-colors">
-                      ✍️ Step-by-Step Manual Form
-                    </h3>
-                    <p className="text-slate-500 dark:text-[#8fb0cf] text-xs leading-relaxed">
-                      Key in your details in our clean forms.
-                    </p>
-                    <span className="mt-4 text-xs font-bold text-slate-600 dark:text-[#8fb0cf] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                      Fill Manually <ArrowRight size={12} />
-                    </span>
-                  </button>
-                </div>
-              </Card>
-            </motion.div>
-          ) : (onboardingMode === 'ai_upload' || onboardingMode === 'ai_processing') ? (
-            <motion.div
-              key="ai_upload"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="max-w-6xl mx-auto"
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-
-                {/* LEFT COLUMN: Upload flow — stays put; progress slider appears below it */}
-                <div className="lg:col-span-7 space-y-4">
-                  <Card className="p-4 sm:p-5 space-y-3 bg-white dark:bg-[#0d2438] shadow-sm border border-slate-200 dark:border-[#1d3f5c]/80">
-                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1d3f5c] pb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
-                          <Sparkles size={20} />
-                        </div>
-                        <div>
-                          <h2 className="text-xl font-bold text-slate-800 dark:text-white">Upload Your Documents</h2>
-                          <p className="text-xs text-slate-500 dark:text-[#8fb0cf] mt-0.5">We'll read your files and fill in your details for you — no typing needed.</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setOnboardingMode('selection')}
-                        disabled={onboardingMode === 'ai_processing'}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 text-slate-700 dark:text-[#8fb0cf] font-bold text-xs rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <ArrowLeft size={14} /> Go Back
-                      </button>
-                    </div>
-
-                    {/* Drag and Drop Zone */}
-                    <div
-                      onDragEnter={e => { e.preventDefault(); e.stopPropagation(); setIsAiDragging(true); }}
-                      onDragLeave={e => { e.preventDefault(); e.stopPropagation(); setIsAiDragging(false); }}
-                      onDragOver={e => { e.preventDefault(); e.stopPropagation(); setIsAiDragging(true); }}
-                      onDrop={e => {
-                        e.preventDefault(); e.stopPropagation(); setIsAiDragging(false);
-                        if (e.dataTransfer?.files) handleAiFilesAdd(e.dataTransfer.files);
-                      }}
-                      className={`p-3 border-2 border-dashed rounded-xl text-center transition-all duration-300 ${(aiFiles.length >= MAX_AI_FILES || onboardingMode === 'ai_processing') ? 'opacity-50 pointer-events-none' : 'cursor-pointer'} ${isAiDragging
-                        ? 'border-blue-500 bg-blue-50/50 scale-102 shadow-inner'
-                        : 'border-slate-300 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#08141f]/50 hover:border-blue-400'
-                        }`}
-                    >
-                      <input
-                        type="file"
-                        multiple
-                        onChange={e => { if (e.target.files) handleAiFilesAdd(e.target.files); }}
-                        className="hidden"
-                        id="ai-file-picker"
-                        disabled={aiFiles.length >= MAX_AI_FILES || onboardingMode === 'ai_processing'}
-                        accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.doc,.pptx,.ppt,.json,.tiff,.bmp,.webp"
-                      />
-                      <label htmlFor="ai-file-picker" className="flex items-center justify-center gap-3 cursor-pointer">
-                        <UploadCloud className={`w-6 h-6 shrink-0 transition-colors ${isAiDragging ? 'text-blue-600' : 'text-slate-400 dark:text-[#6f93b8]'}`} strokeWidth={1.5} />
-                        <span className="text-left">
-                          <p className="font-semibold text-sm text-slate-700 dark:text-[#8fb0cf] leading-tight">Drop your files here, or click to pick them from your computer</p>
-                          <p className="text-2xs text-slate-400 dark:text-[#6f93b8] leading-tight">Up to {MAX_AI_FILES} files &middot; PDF, Excel, Word, Photo, or JSON &middot; 10 MB max per file</p>
-                        </span>
-                      </label>
-                    </div>
-
-                    {/* Uploaded Files List */}
-                    {aiFiles.length > 0 && (
-                      <div className="space-y-3">
-                        <h3 className="text-sm font-bold text-slate-700 dark:text-[#8fb0cf] uppercase tracking-wider">Your Files ({aiFiles.length} of {MAX_AI_FILES})</h3>
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                          {aiFiles.map((gf) => (
-                            <div key={gf.id} className="flex items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-[#08141f] border border-slate-200 dark:border-[#1d3f5c]/80 rounded-xl text-sm">
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <FileSpreadsheet className="text-blue-600 flex-shrink-0" size={18} />
-                                <span className="font-medium text-slate-700 dark:text-[#8fb0cf] truncate" title={gf.file.name}>{gf.file.name}</span>
-                                <span className="text-2xs text-slate-400 dark:text-[#6f93b8]">({(gf.file.size / 1024 / 1024).toFixed(2)} MB)</span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={onboardingMode === 'ai_processing'}
-                                  onClick={() => setAiFiles(prev => prev.filter(f => f.id !== gf.id))}
-                                  className="p-1.5 hover:bg-red-50 text-red-500 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                  <Trash2 size={16} />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Action Buttons */}
-                    <div className="flex items-center gap-4 pt-3 border-t border-slate-100 dark:border-[#1d3f5c]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onboardingMode === 'ai_processing') {
-                            cancelAiExtraction();
-                          } else {
-                            setAiFiles([]);
-                            setOnboardingMode('selection');
-                          }
-                        }}
-                        className="px-6 py-2.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 text-slate-700 dark:text-[#8fb0cf] font-bold rounded-xl transition-colors text-sm"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={startAiExtractionAndContinue}
-                        disabled={aiFiles.length === 0}
-                        className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-md shadow-blue-500/10 hover:shadow-blue-500/20 transition-all text-sm"
-                      >
-                        <Sparkles size={16} />
-                        Yes, Read My Files Now
-                      </button>
-                    </div>
-                  </Card>
-
-                  {/* Progress slider appears below the upload card, same page, no replacement */}
-                  <AnimatePresence>
-                    {onboardingMode === 'ai_processing' && (
-                      <motion.div
-                        key="processing"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                      >
-                        {renderTerminal(extractionStatus === 'idle' ? 'processing' : extractionStatus)}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                {/* RIGHT COLUMN: Need the Template? */}
-                <div className="lg:col-span-5">
-                  <Card className="p-4 sm:p-5">
-                    <div className="flex flex-col gap-3">
-                      <div>
-                        <h3 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                          <Download className="text-green-600" size={20} />
-                          Don't Have a File Ready?
-                        </h3>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-[#8fb0cf] leading-relaxed">
-                          Download this ready-made Excel sheet, fill in your prices and delivery areas, then upload it above.
-                        </p>
-                      </div>
-                      <button
-                        onClick={downloadTemplate}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500"
-                      >
-                        <Download size={18} /> Download Template
-                      </button>
-                    </div>
-                    <div className="mt-4 border-t border-slate-200 dark:border-[#1d3f5c]/80 pt-4">
-                      <h4 className="font-semibold text-slate-700 dark:text-[#8fb0cf] text-sm mb-2">Template Guidelines</h4>
-                      <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-[#1d3f5c] shadow-sm">
-                        <img src={guidlines} alt="Excel template guidelines" className="w-full max-h-56 object-cover object-top" />
-                      </div>
-                    </div>
-                  </Card>
-                </div>
-
-              </div>
-            </motion.div>
-
-          ) : onboardingMode === 'ai_summary' ? (
-            // ── AI Extraction Summary / Preview Screen ──────────────────────
-            <motion.div
-              key="ai_summary"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="max-w-4xl mx-auto space-y-4"
-            >
-              <div className="bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200 dark:border-[#1d3f5c]/60 p-4 md:p-5 space-y-4">
-
-                {/* Header */}
-                <div className="flex items-center gap-4 border-b border-slate-100 dark:border-[#1d3f5c] pb-5">
-                  <div className="w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center ring-2 ring-emerald-100 flex-shrink-0">
-                    <CheckCircle className="text-emerald-500" size={26} />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-800 dark:text-white">AI Extraction Complete</h2>
-                    <p className="text-sm text-slate-500 dark:text-[#8fb0cf] mt-0.5">Here's what was found in your documents. Review before continuing.</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-                  {/* Company Profile */}
-                  <div className="bg-slate-50 dark:bg-[#08141f] rounded-xl p-4 border border-slate-200 dark:border-[#1d3f5c] space-y-3">
-                    <h3 className="text-xs font-bold text-slate-500 dark:text-[#8fb0cf] uppercase tracking-wider flex items-center gap-2">
-                      <Building size={13} /> Company Profile
-                    </h3>
-                    {aiSummaryData && Object.keys(aiSummaryData.company).length > 0 ? (
-                      <div className="space-y-1.5">
-                        {Object.entries(aiSummaryData.company).map(([k, v]) => {
-                          const fromFile = aiSummaryData.companySource[k] === 'file';
-                          return (
-                            <div key={k} className="flex items-baseline justify-between gap-2 text-sm">
-                              <span className="text-slate-400 dark:text-[#6f93b8] font-medium flex-shrink-0">{k}</span>
-                              <span className="text-right truncate">
-                                <span className="text-slate-800 dark:text-white font-semibold">{v}</span>
-                                <span
-                                  className={`ml-1.5 text-2xs font-bold uppercase tracking-wide ${fromFile ? 'text-emerald-600' : 'text-amber-500'}`}
-                                  title={fromFile ? 'Found in the file(s) you just uploaded' : 'Not found in this upload — carried over from earlier'}
-                                >
-                                  {fromFile ? '(from file)' : '(carried over)'}
-                                </span>
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-slate-400 dark:text-[#6f93b8] italic">No company details extracted from documents.</p>
-                    )}
-                  </div>
-
-                  {/* Pricing Schedule */}
-                  <div className="bg-slate-50 dark:bg-[#08141f] rounded-xl p-4 border border-slate-200 dark:border-[#1d3f5c] space-y-3">
-                    <h3 className="text-xs font-bold text-slate-500 dark:text-[#8fb0cf] uppercase tracking-wider flex items-center gap-2">
-                      <FileText size={13} /> Pricing Schedule
-                    </h3>
-                    {aiSummaryData?.hasPricingData ? (
-                      <div className="space-y-1.5">
-                        {Object.entries(aiSummaryData.pricing).map(([k, v]) => (
-                          <div key={k} className="flex items-baseline justify-between gap-2 text-sm">
-                            <span className="text-slate-400 dark:text-[#6f93b8] font-medium flex-shrink-0">{k}</span>
-                            <span className="text-slate-800 dark:text-white font-semibold font-mono">{v}</span>
-                          </div>
-                        ))}
-                        <p className="text-xs text-emerald-600 font-semibold mt-2 pt-2 border-t border-emerald-100">
-                          ✓ Charges will be pre-filled in the Price Configuration step
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        <p className="text-sm text-slate-400 dark:text-[#6f93b8] italic">No pricing schedule detected.</p>
-                        <p className="text-xs text-slate-400 dark:text-[#6f93b8]">You'll enter charges manually in the Price Configuration step.</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Zone data notice */}
-                {aiSummaryData?.hasZoneData && (
-                  <div className="flex items-start gap-3 p-4 bg-blue-50 rounded-xl border border-blue-200">
-                    <Info size={17} className="text-blue-600 flex-shrink-0 mt-0.5" />
-                    <p className="text-sm text-blue-800">
-                      <span className="font-bold">{aiSummaryData.zoneCount} service zone{aiSummaryData.zoneCount !== 1 ? 's' : ''}</span>
-                      {aiSummaryData.totalPincodes > 0 && (
-                        <> covering <span className="font-bold">{aiSummaryData.totalPincodes.toLocaleString()} pincodes</span></>
-                      )} extracted from your documents and staged for import.
-                    </p>
-                  </div>
-                )}
-
-                {/* No data at all warning */}
-                {aiSummaryData && !aiSummaryData.hasPricingData && Object.keys(aiSummaryData.company).length === 0 && (
-                  <div className="flex items-start gap-3 p-4 bg-amber-50 rounded-xl border border-amber-200">
-                    <AlertTriangle size={17} className="text-amber-600 flex-shrink-0 mt-0.5" />
-                    <p className="text-sm text-amber-800">
-                      Limited data was extracted from the uploaded files. You may want to re-upload clearer documents, or proceed to fill details manually.
-                    </p>
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-[#1d3f5c] gap-4">
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => { setOnboardingMode('ai_upload'); setAiProgress(0); setExtractionLogs([]); }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 text-slate-700 dark:text-[#8fb0cf] font-semibold rounded-xl transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <ArrowLeft size={14} /> Re-upload Files
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    // The AI already extracted profile + zones on Page 1 — the
-                    // "Form Information Completed" / "Step 2 Upload" review page
-                    // was just re-showing the same data with an extra click and a
-                    // Back button that dropped users all the way back to route
-                    // selection. Submit straight through to Price Configuration
-                    // instead; handleSubmit() still opens the missing-fields modal
-                    // if something required is genuinely absent.
-                    onClick={handleSubmit}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-md shadow-blue-500/20 transition-all text-sm"
-                  >
-                    {isLoading ? <Loader2 size={16} className="animate-spin" /> : <>Continue to Price Configuration <ArrowRight size={14} /></>}
-                  </button>
-                </div>
-
-              </div>
-            </motion.div>
-
-          ) : (
-            <motion.div
-              key="manual"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-            >
-              {/* Two Column Layout Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-
-                {/* LEFT COLUMN: 60% Width */}
-                <div className="lg:col-span-7 space-y-6">
-                  <Card className="p-6">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={currentStep}
-                        initial={{ opacity: 0, x: currentStep === 0 ? -30 : 30 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: currentStep === 0 ? 30 : -30 }}
-                        transition={{ duration: 0.25 }}
-                      >
-                        {currentStep === 0 ? (
-                          <form className="space-y-6" onSubmit={handleNextStep} noValidate>
-                            <div className="space-y-6">
-
-                              {/* Section 1: Company Profile */}
-                              <div className="bg-slate-50 dark:bg-[#08141f]/50 border border-slate-100 dark:border-[#1d3f5c] rounded-xl p-4 space-y-4">
-                                <div className="flex items-center justify-between">
-                                  <h3 className="text-sm font-bold text-slate-700 dark:text-[#8fb0cf] flex items-center gap-2 tracking-wide uppercase">
-                                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-600 text-2xs font-extrabold">1</span>
-                                    Company Profile
-                                  </h3>
-                                  <button
-                                    type="button"
-                                    onClick={() => setOnboardingMode('selection')}
-                                    className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
-                                  >
-                                    <ArrowLeft size={12} /> Route Selector
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3">
-                                  {/* GST No. — first, drives autofill */}
-                                  <div className="w-full">
-                                    <label htmlFor="gstNo" className="block text-sm font-medium text-slate-700 dark:text-[#8fb0cf] mb-1">
-                                      GST No.<span className="text-red-500 ml-1">*</span>
-                                    </label>
-                                    <div className="relative">
-                                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-[#6f93b8] pointer-events-none flex items-center justify-center">
-                                        <Hash size={16} />
-                                      </span>
-                                      <input
-                                        id="gstNo"
-                                        value={formData.gstNo}
-                                        onChange={handleFormChange}
-                                        onFocus={() => setGstFocused(true)}
-                                        onBlur={(e) => { setGstFocused(false); handleBlur(e); }}
-                                        required
-                                        className={`w-full pl-11 pr-9 py-2.5 border rounded-lg shadow-sm transition-all duration-300
-                                          bg-slate-50 dark:bg-[#08141f] text-slate-900 dark:text-white placeholder:text-slate-400 dark:text-[#6f93b8]
-                                          focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500 focus:border-amber-500
-                                          ${(touched.gstNo && errors.gstNo) ? 'border-red-500 ring-red-500/50' : 'border-slate-300 dark:border-[#1d3f5c]/70'}`}
-                                        aria-invalid={!!(touched.gstNo && errors.gstNo)}
-                                      />
-                                      {/* Status icon */}
-                                      <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                                        {gstLookup.status === 'loading' && <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />}
-                                        {gstLookup.status === 'success' && !gstLookup.showConflictPanel && <CheckCircle2 className="w-4 h-4 text-green-500" />}
-                                        {gstLookup.status === 'failed' && <AlertTriangle className="w-4 h-4 text-orange-400" />}
-                                        {gstLookup.status === 'invalid' && <XCircle className="w-4 h-4 text-red-400" />}
-                                      </span>
-                                    </div>
-
-                                    {/* Validation error */}
-                                    {touched.gstNo && errors.gstNo && (
-                                      <p className="mt-1.5 text-xs text-red-600">{errors.gstNo}</p>
-                                    )}
-
-                                    {/* Helper text on focus when empty */}
-                                    {gstFocused && !formData.gstNo && (
-                                      <p className="mt-1 text-[10px] text-slate-400 dark:text-[#6f93b8]">
-                                        Enter your GSTIN to auto-fill company details
-                                      </p>
-                                    )}
-
-                                    {/* GST lookup messages */}
-                                    {gstLookup.status === 'invalid' && (
-                                      <p className="mt-1 text-[10px] text-red-500">Invalid GSTIN format</p>
-                                    )}
-                                    {gstLookup.status === 'loading' && (
-                                      <p className="mt-1 text-[10px] text-blue-500">Looking up…</p>
-                                    )}
-                                    {gstLookup.successMessage && (
-                                      <p className="mt-1 text-[10px] text-green-600">{gstLookup.successMessage}</p>
-                                    )}
-                                    {gstLookup.errorMessage && (
-                                      <p className="mt-1 text-[10px] text-orange-500">{gstLookup.errorMessage}</p>
-                                    )}
-
-                                    {/* Conflict panel */}
-                                    {gstLookup.showConflictPanel && gstLookup.conflicts.length > 0 && (
-                                      <GSTConflictPanel
-                                        conflicts={gstLookup.conflicts}
-                                        onApply={handleConflictApply}
-                                        onKeep={gstLookup.dismissConflictPanel}
-                                      />
-                                    )}
-
-                                    {/* Static hint — always visible below the field */}
-                                    {gstLookup.status === 'idle' && !gstLookup.successMessage && !gstLookup.errorMessage && (
-                                      <p className="mt-1 text-[10px] text-slate-400 dark:text-[#6f93b8] flex items-center gap-1">
-                                        <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />
-                                        Autofill details from GST
-                                      </p>
-                                    )}
-                                  </div>
-                                  <InputField id="companyName" label="Company Name" icon={<Building size={16} />} value={formData.companyName} onChange={handleFormChange} onBlur={handleBlur} error={touched.companyName ? errors.companyName : undefined} required />
-                                  <InputField id="websiteLink" label="Website Link" icon={<Link size={16} />} value={formData.websiteLink} onChange={handleFormChange} onBlur={handleBlur} error={touched.websiteLink ? errors.websiteLink : undefined} />
-                                </div>
-                              </div>
-
-                              {/* Section 2: Portal Access & Account Security */}
-                              <div className="bg-slate-50 dark:bg-[#08141f]/50 border border-slate-100 dark:border-[#1d3f5c] rounded-xl p-4 space-y-4">
-                                <h3 className="text-sm font-bold text-slate-700 dark:text-[#8fb0cf] flex items-center gap-2 tracking-wide uppercase">
-                                  <span className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-600 text-2xs font-extrabold">2</span>
-                                  Portal Access & Account Security
-                                </h3>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3">
-                                  <InputField id="email" label="Contact Email" icon={<Mail size={16} />} type="email" value={formData.email} onChange={handleFormChange} onBlur={handleBlur} error={touched.email ? errors.email : undefined} required />
-                                  <InputField id="phone" label="Contact Phone" icon={<Phone size={16} />} type="tel" value={formData.phone} onChange={handleFormChange} onBlur={handleBlur} error={touched.phone ? errors.phone : undefined} required />
-                                  <InputField id="password" label="Set Password" icon={<KeyRound size={16} />} type="password" maxLength={30} value={formData.password} onChange={handleFormChange} onBlur={handleBlur} error={touched.password ? errors.password : undefined} required />
-                                </div>
-                              </div>
-
-                              {/* Section 3: Office Location & Timings */}
-                              <div className="bg-slate-50 dark:bg-[#08141f]/50 border border-slate-100 dark:border-[#1d3f5c] rounded-xl p-4 space-y-4">
-                                <h3 className="text-sm font-bold text-slate-700 dark:text-[#8fb0cf] flex items-center gap-2 tracking-wide uppercase">
-                                  <span className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-600 text-2xs font-extrabold">3</span>
-                                  Office Location & Timings
-                                </h3>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3">
-                                  {/* Row 1: Pincode, State, and Compact Office Hours Range */}
-                                  <InputField id="pincode" label="Pincode" icon={<MapPin size={16} />} type="text" maxLength={6} value={formData.pincode} onChange={handleFormChange} onBlur={handleBlur} error={touched.pincode ? errors.pincode : undefined} required />
-                                  <InputField id="stateName" label="State" icon={<Map size={16} />} value={formData.stateName} onChange={handleFormChange} onBlur={handleBlur} error={touched.stateName ? errors.stateName : undefined} required />
-
-                                  <div className="space-y-1">
-                                    <label className="block text-xs font-semibold text-slate-600 dark:text-[#8fb0cf]">Office Timings <span className="text-red-500">*</span></label>
-                                    <div className="flex items-center gap-2 h-10 w-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] px-3 py-2 text-sm text-slate-800 dark:text-white shadow-sm focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all">
-                                      <input
-                                        id="officeStart"
-                                        type="time"
-                                        value={formData.officeStart}
-                                        onChange={handleFormChange}
-                                        onBlur={handleBlur}
-                                        className="w-full bg-transparent border-0 p-0 text-slate-800 dark:text-white focus:ring-0 text-sm focus:outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:hidden"
-                                        required
-                                      />
-                                      <span className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider px-1 shrink-0">to</span>
-                                      <input
-                                        id="officeEnd"
-                                        type="time"
-                                        value={formData.officeEnd}
-                                        onChange={handleFormChange}
-                                        onBlur={handleBlur}
-                                        className="w-full bg-transparent border-0 p-0 text-slate-800 dark:text-white focus:ring-0 text-sm focus:outline-none cursor-pointer"
-                                        required
-                                      />
-                                    </div>
-                                    {((touched.officeStart && errors.officeStart) || (touched.officeEnd && errors.officeEnd)) && (
-                                      <p className="text-2xs text-red-500 font-medium">Please enter valid timings</p>
-                                    )}
-                                  </div>
-
-                                  {/* Row 2: Full address spanning the entire lower line */}
-                                  <div className="sm:col-span-3">
-                                    <InputField id="address" label="Full Office Address" icon={<Map size={16} />} value={formData.address} onChange={handleFormChange} onBlur={handleBlur} error={touched.address ? errors.address : undefined} required />
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Section 4: Logistics & Fleet Capabilities */}
-                              <div className="bg-slate-50 dark:bg-[#08141f]/50 border border-slate-100 dark:border-[#1d3f5c] rounded-xl p-4 space-y-4">
-                                <h3 className="text-sm font-bold text-slate-700 dark:text-[#8fb0cf] flex items-center gap-2 tracking-wide uppercase">
-                                  <span className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-600 text-2xs font-extrabold">4</span>
-                                  Logistics & Fleet Capabilities
-                                </h3>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3">
-                                  <SelectField id="deliveryMode" label="Primary Delivery Mode" icon={<Ship size={16} />} value={formData.deliveryMode} onChange={handleFormChange} onBlur={handleBlur} error={touched.deliveryMode ? errors.deliveryMode : undefined} required>
-                                    <option value="Road">Road</option>
-                                    <option value="Air" disabled>Air (Coming Soon)</option>
-                                    <option value="Rail" disabled>Rail (Coming Soon)</option>
-                                  </SelectField>
-                                  <InputField id="numTrucks" label="Total Fleet Size" icon={<Truck size={16} />} type="number" min={0} value={formData.numTrucks} onChange={handleFormChange} onBlur={handleBlur} error={touched.numTrucks ? errors.numTrucks : undefined} required />
-                                  <InputField id="maxLoading" label="Max Loading Cap (tons)" icon={<Truck size={16} />} type="number" value={formData.maxLoading} onChange={handleFormChange} onBlur={handleBlur} error={touched.maxLoading ? errors.maxLoading : undefined} required />
-
-                                  <InputField id="experience" label="Experience (years)" icon={<Calendar size={16} />} type="number" value={formData.experience} onChange={handleFormChange} onBlur={handleBlur} error={touched.experience ? errors.experience : undefined} required />
-                                  <InputField id="turnover" label="Annual Turnover (₹)" icon={<Hash size={16} />} type="number" value={formData.turnover} onChange={handleFormChange} onBlur={handleBlur} error={touched.turnover ? errors.turnover : undefined} required />
-                                  <SelectField id="customerNetwork" label="Customer Network" icon={<Building size={16} />} value={formData.customerNetwork} onChange={handleFormChange} onBlur={handleBlur} error={touched.customerNetwork ? errors.customerNetwork : undefined} required>
-                                    <option value="">Select Network</option>
-                                    <option value="Domestic">Domestic</option>
-                                    <option value="International">International</option>
-                                  </SelectField>
-                                </div>
-                              </div>
-
-                            </div>
-
-                            <div className="pt-4 flex justify-end">
-                              <button type="submit" disabled={checkingAvailability} className="inline-flex items-center gap-2 px-6 py-2.5 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
-                                {checkingAvailability ? 'Checking…' : <>Next <ArrowRight size={18} /></>}
-                              </button>
-                            </div>
-                          </form>
-                        ) : (
-                          // Step 2 Active: Left column shows a summary of Step 1's actual
-                          // fields only — this used to list an older field set (Website
-                          // Link, Office Timings, Delivery Mode, Max Loading, Experience,
-                          // Turnover, Customer Network) that no longer exists anywhere on
-                          // the real Step 1 form above, so it's replaced with the exact
-                          // fields collected there instead.
-                          <div className="space-y-6">
-                            <div className="flex items-center justify-center border-b border-slate-100 dark:border-[#1d3f5c] pb-3">
-                              {renderStepper(2)}
-                            </div>
-
-                            <div className="flex justify-between items-center">
-                              <h3 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                                <CheckCircle className="text-green-500" size={20} />
-                                Form Information Completed
-                              </h3>
-                              <button
-                                onClick={() => setCurrentStep(0)}
-                                className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors"
-                              >
-                                Edit Details
-                              </button>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Company Name</p>
-                                <p className="text-slate-800 dark:text-white font-bold mt-1">{formData.companyName}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">GST No.</p>
-                                <p className="text-slate-800 dark:text-white font-bold mt-1">{formData.gstNo}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Logistics Network</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">
-                                  {formData.networks.includes('other') ? formData.networkOther : formData.networks.join(', ')}
-                                </p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Company Contact Name</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">{formData.companyContactName}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Company Phone Number</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">{formData.phone}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">WhatsApp Number</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">{formData.whatsapp}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Email Address</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1 truncate">{formData.email}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Number of Pincodes Served</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">{formData.pincodesServedRange}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c]">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Total Fleet Size</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">{formData.numTrucks}</p>
-                              </div>
-                              <div className="bg-slate-50 dark:bg-[#08141f] p-3 rounded-lg border border-slate-100 dark:border-[#1d3f5c] sm:col-span-2">
-                                <p className="text-slate-400 dark:text-[#6f93b8] text-xs font-semibold uppercase tracking-wider">Employee Details</p>
-                                <p className="text-slate-800 dark:text-white font-medium mt-1">
-                                  {formData.employeeName} · {formData.employeePhone}
-                                </p>
-                                <p className="text-slate-500 dark:text-[#8fb0cf] text-xs mt-1">{formData.employeeAddress}</p>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </motion.div>
-                    </AnimatePresence>
-                  </Card>
-                </div>
-
-                {/* RIGHT COLUMN: 40% Width */}
-                <div className="lg:col-span-5 space-y-6">
-
-                  {/* Top Card: Upload Sheet */}
-                  <Card className="p-6">
-                    <div className="flex items-start justify-between gap-3 mb-2">
-                      <h3 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                        <UploadCloud className="text-blue-600" size={20} />
-                        Step 2: Upload Servicability Pincodes
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const csv = `pincode,isOda,zone
-110001,false,North
-110002,false,North
-400001,false,West
-400002,true,West
-560001,false,South
-700001,false,East
-
-Notes:
-- Only "pincode" is required
-- isOda is optional (true/false)
-- zone groups pincodes for pricing (e.g. North, South, East, West)`;
-                          const blob = new Blob([csv], { type: 'text/csv' });
-                          const link = document.createElement('a');
-                          link.href = URL.createObjectURL(blob);
-                          link.download = 'serviceability_template.csv';
-                          link.click();
-                          URL.revokeObjectURL(link.href);
-                          toast.success('Template downloaded');
-                        }}
-                        className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-sm flex-shrink-0"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Download Sample Template
-                      </button>
-                    </div>
-
-                    {/* Sample Table Preview */}
-                    <div className="p-3 mb-4 rounded-lg bg-gradient-to-br from-blue-50 to-sky-50 border border-blue-200">
-                      <p className="text-xs font-semibold text-blue-800 mb-2 flex items-center gap-1.5">
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        Sample Format
-                      </p>
-                      <div className="bg-white dark:bg-[#0d2438] rounded-lg border border-blue-200 overflow-hidden shadow-sm">
-                        <table className="w-full text-xs">
-                          <thead className="bg-slate-100 dark:bg-white/5 border-b border-slate-200 dark:border-[#1d3f5c]">
-                            <tr>
-                              <th className="px-3 py-1.5 text-left font-semibold text-slate-700 dark:text-[#8fb0cf]">pincode</th>
-                              <th className="px-3 py-1.5 text-left font-semibold text-slate-700 dark:text-[#8fb0cf]">isOda</th>
-                              <th className="px-3 py-1.5 text-left font-semibold text-slate-700 dark:text-[#8fb0cf]">zone</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            <tr className="hover:bg-slate-50 dark:bg-[#08141f]">
-                              <td className="px-3 py-1.5 font-mono text-slate-900 dark:text-white">110001</td>
-                              <td className="px-3 py-1.5 text-slate-600 dark:text-[#8fb0cf]">FALSE</td>
-                              <td className="px-3 py-1.5 text-slate-600 dark:text-[#8fb0cf]">North</td>
-                            </tr>
-                            <tr className="hover:bg-slate-50 dark:bg-[#08141f]">
-                              <td className="px-3 py-1.5 font-mono text-slate-900 dark:text-white">400001</td>
-                              <td className="px-3 py-1.5 text-slate-600 dark:text-[#8fb0cf]">FALSE</td>
-                              <td className="px-3 py-1.5 text-slate-600 dark:text-[#8fb0cf]">West</td>
-                            </tr>
-                            <tr className="hover:bg-slate-50 dark:bg-[#08141f]">
-                              <td className="px-3 py-1.5 font-mono text-slate-900 dark:text-white">560001</td>
-                              <td className="px-3 py-1.5 text-slate-600 dark:text-[#8fb0cf]">FALSE</td>
-                              <td className="px-3 py-1.5 text-slate-600 dark:text-[#8fb0cf]">South</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    {currentStep === 0 ? (
-                      // Locked State during Step 1
-                      <div className="text-center py-8 bg-slate-50 dark:bg-[#08141f] border border-dashed border-slate-200 dark:border-[#1d3f5c] rounded-xl">
-                        <Lock className="mx-auto w-8 h-8 text-slate-400 dark:text-[#6f93b8] mb-2" />
-                        <p className="text-sm font-semibold text-slate-600 dark:text-[#8fb0cf]">File Upload Locked</p>
-                        <p className="text-xs text-slate-400 dark:text-[#6f93b8] mt-1 px-4">
-                          Please complete and submit the registration details in Step 1 to unlock pricing uploads.
-                        </p>
-                      </div>
-                    ) : (
-                      // Active State during Step 2
-                      <div className="space-y-6">
-                        {localStorage.getItem('transporter_extracted_service') ? (
-                          <div className="p-6 border border-emerald-200 bg-emerald-50 rounded-xl text-center">
-                            <CheckCircle className="mx-auto w-10 h-10 text-emerald-500 mb-2" />
-                            <p className="font-semibold text-sm text-emerald-800">Pricing & Service Zones Extracted</p>
-                            <p className="text-xs text-emerald-600 mt-1">Data from AI upload is ready to submit.</p>
-                          </div>
-                        ) : (
-                          <div
-                            onDragEnter={e => handleDrag(e, true)}
-                            onDragLeave={e => handleDrag(e, false)}
-                            onDragOver={e => handleDrag(e, true)}
-                            onDrop={handleDrop}
-                            className={`p-6 border-2 border-dashed rounded-xl text-center cursor-pointer transition-all duration-300 ${isDragging
-                              ? 'border-blue-500 bg-blue-50/50 scale-102 shadow-inner'
-                              : 'border-slate-300 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#08141f]/50 hover:border-blue-400'
-                              }`}
-                          >
-                            <input
-                              type="file"
-                              accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                              onChange={e => handleFileSelect(e.target.files?.[0] || null)}
-                              className="hidden"
-                              id="file-upload"
-                            />
-                            <label htmlFor="file-upload" className="flex flex-col items-center justify-center space-y-2 cursor-pointer">
-                              <UploadCloud className={`w-10 h-10 mx-auto transition-colors ${isDragging ? 'text-blue-600' : 'text-slate-400 dark:text-[#6f93b8]'}`} strokeWidth={1.5} />
-                              <p className="font-semibold text-sm text-slate-700 dark:text-[#8fb0cf]">Click to upload or drag file here</p>
-                              <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Excel spreadsheet (.xlsx format only)</p>
-                            </label>
-                          </div>
-                        )}
-
-                        {file && !localStorage.getItem('transporter_extracted_service') && (
-                          <div className="flex items-center gap-2.5 p-2.5 bg-green-50 text-green-800 rounded-lg border border-green-200 text-sm">
-                            <FileSpreadsheet className="flex-shrink-0" size={18} />
-                            <span className="font-medium truncate">{file.name}</span>
-                            {isParsingFile ? (
-                              <Loader2 className="ml-auto flex-shrink-0 animate-spin" size={16} />
-                            ) : zones.length > 0 ? (
-                              <span className="ml-auto flex-shrink-0 text-xs font-semibold text-green-700 whitespace-nowrap">
-                                {zones.length} zone{zones.length === 1 ? '' : 's'} · {uploadedService.length} pincodes detected
-                              </span>
-                            ) : null}
-                          </div>
-                        )}
-
-                        <div className="flex justify-between items-center gap-4">
-                          {/* Logical previous step from here is Route Selection (step 2), not
-                              Page 1 (step 1) — leave currentStep alone so formData/step 1 stay
-                              untouched, and only flip onboardingMode back to 'selection'. */}
-                          <button
-                            onClick={() => setOnboardingMode('selection')}
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-slate-200 text-slate-800 dark:text-white font-semibold rounded-lg hover:bg-slate-300 transition-colors focus:outline-none"
-                          >
-                            <ArrowLeft size={16} />Back
-                          </button>
-                          <button
-                            onClick={handleSubmit}
-                            disabled={
-                              isLoading ||
-                              isParsingFile ||
-                              // A file is selected but parsing found no valid pincode/zone rows
-                              // (see the "No valid pincode/zone rows found" toast above) — nothing
-                              // usable would actually be submitted, so keep this disabled until
-                              // either a file with real rows is uploaded or AI extraction ran.
-                              (!localStorage.getItem('transporter_extracted_service') && (!file || uploadedService.length === 0))
-                            }
-                            className="inline-flex items-center justify-center gap-2 flex-1 py-2 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none"
-                          >
-                            {isLoading ? <Loader2 className="animate-spin" size={16} /> : <><CheckCircle size={16} /> {localStorage.getItem('transporter_extracted_service') ? 'Submit Details' : 'Upload'}</>}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </Card>
-
-                </div>
-
-              </div>
-            </motion.div>
-          )}
+          ) : null}
         </AnimatePresence>
 
         {/* ── Global Terminal View (Never disappears if logs exist) ── */}

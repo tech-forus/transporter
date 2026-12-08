@@ -4,7 +4,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Circle, Mail, P
 import { API_BASE_URL } from '../config/apiConfig';
 import { captureReferralFromUrl, clearStoredReferral } from '../utils/referral';
 import {
-  CHECKLIST, hasRefInUrl, loadChecked, progress, saveChecked, type AccountTab,
+  CHECKLIST, loadChecked, progress, saveChecked, type AccountTab,
 } from '../utils/referralChecklist';
 
 // How long each checklist section stays on screen before sliding to the next.
@@ -45,7 +45,8 @@ const ReferralBanner: React.FC = () => {
     if (!code) return;
     axios.get(`${API_BASE_URL}/api/vendor-referral/public/${code}`)
       .then((r) => {
-        if (r.data?.valid) { setInviter(r.data.inviterName); setOpen(hasRefInUrl(window.location.search)); }
+        // The bar below is the invitation; the checklist opens only when asked ("What to keep ready"), never over the form.
+        if (r.data?.valid) setInviter(r.data.inviterName);
         else clearStoredReferral();
       })
       .catch(() => { /* keep the code; the server re-validates at submit */ });
@@ -69,8 +70,11 @@ const ReferralBanner: React.FC = () => {
     saveChecked(next);
     return next;
   });
-  const { done, total } = progress(tab, checked);
-  const sections = CHECKLIST[tab];
+  // An aggregator (?type=aggregator) enters no rates: each courier line brings its own.
+  const isAggregator = new URLSearchParams(window.location.search).get('type') === 'aggregator';
+  const sections = CHECKLIST[tab].filter((s) => !(isAggregator && s.id.endsWith('.rates')));
+  const required = sections.flatMap((s) => s.items).filter((i) => !i.optional);
+  const { done, total } = isAggregator ? { done: required.filter((i) => checked[i.id]).length, total: required.length } : progress(tab, checked);
 
   return (
     <>
@@ -106,7 +110,7 @@ const ReferralBanner: React.FC = () => {
                       <Mail size={12} /> Personal invitation
                     </span>
                     <h2 id="referral-checklist-title" className="mt-1.5 text-xl font-black leading-tight sm:text-2xl [@media(max-height:820px)]:text-lg sm:[@media(max-height:820px)]:text-xl">
-                      <span className="text-amber-300">{inviter}</span> wants you as their transporter
+                      <span className="text-amber-300">{inviter}</span> wants you as their {isAggregator ? 'aggregator' : 'transporter'}
                     </h2>
                     <p className="mt-1 text-sm text-blue-100 [@media(max-height:800px)]:hidden">
                       They picked you personally and want to book their shipments with you. Finish sign-up and you're in their vendor list right away.

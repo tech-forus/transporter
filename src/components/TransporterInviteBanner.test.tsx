@@ -10,10 +10,11 @@ beforeEach(() => { get.mockReset(); localStorage.clear(); });
 afterEach(() => cleanup());
 
 describe('TransporterInviteBanner', () => {
-  it('opens a personal invitation naming the inviter when arriving through a ?tref= link', async () => {
+  it('shows the inviter in a slim bar on a ?tref= link and opens the invitation only on click', async () => {
     get.mockResolvedValue({ data: { valid: true, inviterName: 'Acme Logistics' } });
     window.history.pushState({}, '', '/transporter-signup?tref=ABC12345');
     render(<TransporterInviteBanner />);
+    fireEvent.click(await screen.findByRole('button', { name: /view invitation/i })); // no auto-open
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Acme Logistics');
     expect(dialog.textContent).toContain('Personal invitation');

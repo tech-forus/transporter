@@ -14,7 +14,7 @@ export default function OrgTypeAndNetworks({ orgType, networks, onOrgType, onNet
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">We are a</span>
+        <span className="text-[12px] font-medium text-slate-600">We are a</span>
         <div role="radiogroup" aria-label="Account type" className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
           {(['transporter', 'aggregator'] as const).map((t) => (
             <button key={t} type="button" role="radio" aria-checked={orgType === t} aria-label={t === 'transporter' ? 'Transporter' : 'Aggregator'} onClick={() => onOrgType(t)} className={seg(orgType === t)}>
@@ -24,7 +24,7 @@ export default function OrgTypeAndNetworks({ orgType, networks, onOrgType, onNet
         </div>
       </div>
       <div>
-        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+        <p className="text-[12px] font-medium text-slate-600 mb-1.5">
           {orgType === 'aggregator' ? 'Couriers you sell' : 'Logistics network (optional)'}
         </p>
         {orgType === 'aggregator' && <p className="text-[11px] text-slate-500 mb-1.5">Each one becomes its own courier line with its own rates and team after you finish.</p>}

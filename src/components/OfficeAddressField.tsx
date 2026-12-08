@@ -43,7 +43,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
   return (
     <>
       <div className="w-full">
-        <label className="block text-[11px] font-semibold text-stone-500 uppercase tracking-wide mb-1.5">
+        <label className="block text-[12px] font-medium text-slate-600 dark:text-[#8fb0cf] mb-1.5">
           Office Address
         </label>
         <button

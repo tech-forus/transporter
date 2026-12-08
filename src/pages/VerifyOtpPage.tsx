@@ -96,7 +96,10 @@ export default function VerifyOtpPage() {
       const payload = email ? { email, otp } : { phone, otp };
       const { data } = await http.post('/api/transporter/auth/verify-otp', payload);
       if (data.token) {
-        const wasAggregator = sessionStorage.getItem('transporter_signup_account_type') === 'aggregator';
+        const signupType = sessionStorage.getItem('transporter_signup_account_type');
+        const wasAggregator = signupType === 'aggregator';
+        // A business verified before its rates (OTP first) goes on to add them, logged in.
+        const ratesNext = signupType === 'business' && data.transporter?.rateSetupPending === true;
         loginWithToken(data.token);
         // Signup is finished: only now is the Page 1 draft thrown away (it is kept so Back can reopen it).
         ['transporter_onboarding_form_data', 'transporter_onboarding_current_step', 'transporter_onboarding_mode', 'transporter_pickup'].forEach(k => localStorage.removeItem(k));
@@ -107,7 +110,7 @@ export default function VerifyOtpPage() {
         toast.success(data.message || 'Verified! Welcome aboard.');
         // Invited (referral) signups get the "go public" offer first; everyone else goes straight to the dashboard.
         // An aggregator's next step is adding its couriers; invited signups get the "go public" offer first; everyone else the dashboard.
-        navigate(wasAggregator ? '/lines' : data.transporter?.origin === 'shipper_referral' ? '/go-public' : '/dashboard', { replace: true });
+        navigate(wasAggregator ? '/lines' : ratesNext ? '/addprice' : data.transporter?.origin === 'shipper_referral' ? '/go-public' : '/dashboard', { replace: true });
       } else {
         toast.error(data.message || 'Verification failed.');
       }
@@ -128,7 +131,8 @@ export default function VerifyOtpPage() {
   // details reopens as an edit of what was just submitted, not a blank form.
   const handleBack = () => {
     const accountType = sessionStorage.getItem('transporter_signup_account_type');
-    if (accountType === 'individual' || accountType === 'aggregator') {
+    // Business too now: it arrives here straight from Company details (rates come after OTP).
+    if (accountType === 'individual' || accountType === 'aggregator' || accountType === 'business') {
       localStorage.setItem('transporter_onboarding_current_step', '0');
       navigate('/transporter-signup');
     } else {
@@ -162,7 +166,7 @@ export default function VerifyOtpPage() {
           {/* Was hardcoded "Email OTP" — misleading for a phone-only signup,
               since the same code is sent by phone call when there's no
               email on file (see the module comment above this component). */}
-          <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+          <label className="block text-[13px] font-medium text-slate-600 dark:text-[#8fb0cf] mb-1">
             Verification Code <span className="text-red-500">*</span>
           </label>
           <input

@@ -44,6 +44,7 @@ interface TransporterProfile {
   employeeName?: string;
   employeePhone?: string;
   employeeAddress?: string;
+  logoUrl?: string;
   team?: TeamMember[];
   email: string;
   accountType?: 'business' | 'individual';
@@ -497,10 +498,28 @@ const ProfilePage: React.FC = () => {
     setProfile((prev) => (prev ? { ...prev, [field]: saved } : prev));
     // Header + dashboard read the login-time JWT snapshot, not this page's
     // state — mirror the fields they display so they don't go stale.
-    if (['companyName', 'address', 'state', 'pincode', 'gstNo'].includes(field)) {
+    if (['companyName', 'address', 'state', 'pincode', 'gstNo', 'logoUrl'].includes(field)) {
       updateUser({ [field]: saved } as any);
     }
     toast.success('Saved', { duration: 1200, icon: '✓' });
+  };
+
+  // Company logo moved here from sign-up: upload to GridFS, then save the returned path like any other field.
+  const [logoBusy, setLogoBusy] = useState(false);
+  const uploadLogo = async (file?: File) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { toast.error('Logo must be under 2MB.'); return; }
+    setLogoBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('logo', file);
+      const res = await axios.post(`${API_BASE_URL}/api/transporter/auth/upload-logo`, fd);
+      await saveField('logoUrl', res.data.logoUrl);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not upload the logo.');
+    } finally {
+      setLogoBusy(false);
+    }
   };
 
   // Email/phone/WhatsApp double as ways to reach or impersonate this
@@ -716,6 +735,19 @@ const ProfilePage: React.FC = () => {
         >
           <div className={TABLE}>
             <EditableField label="Company name" fieldKey="companyName" value={profile.companyName} displayAs={tidyCaps(profile.companyName)} onSave={saveField} maxLength={200} />
+            {!isIndividual && !isEmployee && (
+              <div className={ROW}>
+                <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">Logo</span>
+                <span className="flex items-center gap-2 py-0.5">
+                  {profile.logoUrl && <img src={`${API_BASE_URL}${profile.logoUrl}`} alt="Company logo" className="h-7 w-7 rounded border border-slate-200 object-contain dark:border-white/10" />}
+                  <label className="cursor-pointer text-sm font-medium text-slate-800 hover:text-blue-700 dark:text-white">
+                    {logoBusy ? 'Uploading…' : profile.logoUrl ? 'Change' : 'Add logo'}
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" disabled={logoBusy} onChange={(e) => { uploadLogo(e.target.files?.[0]); e.target.value = ''; }} />
+                  </label>
+                  <span className="text-xs text-slate-400">PNG, JPG, WEBP or SVG · max 2MB</span>
+                </span>
+              </div>
+            )}
             <EditableField label="Contact person" fieldKey="firstName" value={profile.firstName} displayAs={tidyCaps(profile.firstName)} onSave={saveField} maxLength={50} />
             {!isIndividual && <EditableField label="GST number" fieldKey="gstNo" value={profile.gstNo} onSave={saveField} maxLength={15} />}
             <EditableField label="Email" fieldKey="email" value={profile.email} onSave={saveContactFieldWithOtp} type="email" maxLength={100} pattern={EMAIL_PATTERN} patternMessage="Please enter a valid email address." />

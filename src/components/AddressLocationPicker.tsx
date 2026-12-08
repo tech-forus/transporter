@@ -583,7 +583,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
                 Flat / House No.{!IS_WEB && <span className="text-red-500"> *</span>}
               </label>
               <input
@@ -597,7 +597,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
                 Building / Apartment Name
               </label>
               <input
@@ -611,7 +611,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
                 Area / Locality
               </label>
               <input
@@ -623,7 +623,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
                 Landmark
               </label>
               <input

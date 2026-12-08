@@ -1308,7 +1308,7 @@ export default function AddPrice() {
   // out/disabled. The active column is still distinguished from the inactive
   // one purely by the inactive side collapsing to a plain dash below.
   const cellInputClass =
-    "w-28 mx-auto block py-1.5 px-1 text-center border border-slate-200 rounded-md font-semibold transition-colors text-base bg-white hover:border-slate-300 focus:border-blue-400 focus:ring-1 focus:ring-blue-500";
+    "w-28 mx-auto block py-1 px-1 text-center border border-slate-200 rounded-md font-semibold transition-colors text-base bg-white hover:border-slate-300 focus:border-blue-400 focus:ring-1 focus:ring-blue-500";
   const inactiveCell = <span className="block text-center text-slate-300 text-base">—</span>;
 
   // Shared row renderer for every FLAT/PER KG/%-ON-BASE charge — only the
@@ -1326,11 +1326,11 @@ export default function AddPrice() {
     const isMissing = showValidationErrors && isMandatory && missingMandatoryFields.some(f => f.key === key);
     return (
       <tr key={key as string} className={`hover:bg-slate-50/50 transition-colors ${isMissing ? 'bg-red-50/60' : ''}`}>
-        <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[15px] uppercase tracking-wide ${opts?.indent ? 'pl-5' : 'pl-3 flex items-center gap-1.5'}`}>
+        <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3 flex items-center gap-1.5'}`}>
           {opts?.icon}{label}
           {isMandatory && <span className={isMissing ? 'text-red-600 font-bold' : 'text-red-500'} title="Required">*</span>}
         </td>
-        <td className="p-1.5 border-r border-slate-200">
+        <td className="px-1.5 py-1 border-r border-slate-200">
           {isVariable ? inactiveCell : (
             <input
               type="number" min={0} max={max.fixed}
@@ -1340,7 +1340,7 @@ export default function AddPrice() {
             />
           )}
         </td>
-        <td className="p-1.5 border-r border-slate-200">
+        <td className="px-1.5 py-1 border-r border-slate-200">
           {!isVariable ? inactiveCell : (
             <input
               type="number" step="0.01" min={0} max={max.variable}
@@ -1707,7 +1707,7 @@ export default function AddPrice() {
                   <tbody className="bg-white divide-y divide-slate-100">
                     {/* BASIC CHARGES HEADER */}
                     <tr className="bg-slate-50/80">
-                      <td colSpan={4} className="px-3 py-1.5 text-sm font-bold text-slate-600 uppercase tracking-wider border-y border-slate-200">Basic Charges</td>
+                      <td colSpan={4} className="px-3 py-1 text-[13px] font-semibold text-slate-600 border-y border-slate-200">Basic Charges</td>
                     </tr>
 
                     {renderChargeRow("docketCharges", "Docket Charges", { icon: <Package size={17} className="text-blue-500"/> })}
@@ -1715,12 +1715,12 @@ export default function AddPrice() {
 
                     {/* Min Chargeable Weight — pure KG threshold, no fixed/variable duality */}
                     <tr className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-1.5 border-r border-slate-200 font-medium text-slate-700 pl-3 flex items-center gap-1.5 text-[15px] uppercase tracking-wide"><Weight size={17} className="text-blue-500"/> Min Chargeable Wt</td>
-                      <td className="p-1.5 border-r border-slate-200">
-                        <input type="number" min={0} max={FIELD_MAX.minWeight} className="w-28 mx-auto block py-1.5 px-1 text-center border border-transparent hover:border-slate-200 focus:border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 font-medium transition-colors bg-transparent placeholder-slate-300 text-base" placeholder="-" value={priceRate.minWeight || ""} onChange={(e) => handleRateChange("minWeight", null, e, FIELD_MAX.minWeight)} />
+                      <td className="px-1.5 py-1 border-r border-slate-200 font-medium text-slate-700 pl-3 flex items-center gap-1.5 text-[13px]"><Weight size={17} className="text-blue-500"/> Min Chargeable Wt</td>
+                      <td className="px-1.5 py-1 border-r border-slate-200">
+                        <input type="number" min={0} max={FIELD_MAX.minWeight} className="w-28 mx-auto block py-1 px-1 text-center border border-transparent hover:border-slate-200 focus:border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 font-medium transition-colors bg-transparent placeholder-slate-300 text-base" placeholder="-" value={priceRate.minWeight || ""} onChange={(e) => handleRateChange("minWeight", null, e, FIELD_MAX.minWeight)} />
                       </td>
-                      <td className="p-1.5 border-r border-slate-200">
-                        <input type="number" disabled className="w-28 mx-auto block py-1.5 px-1 text-center border border-transparent rounded-md font-medium bg-slate-50 text-slate-300 cursor-not-allowed text-base" placeholder="-" />
+                      <td className="px-1.5 py-1 border-r border-slate-200">
+                        <input type="number" disabled className="w-28 mx-auto block py-1 px-1 text-center border border-transparent rounded-md font-medium bg-slate-50 text-slate-300 cursor-not-allowed text-base" placeholder="-" />
                       </td>
                       <td className="p-1">
                         <UnitSelect value="KG" readOnly />
@@ -1732,7 +1732,7 @@ export default function AddPrice() {
 
                     {/* ADDITIONAL CHARGES HEADER */}
                     <tr className="bg-slate-50/80">
-                      <td colSpan={4} className="px-3 py-1.5 text-sm font-bold text-slate-600 uppercase tracking-wider border-y border-slate-200">Additional Charges</td>
+                      <td colSpan={4} className="px-3 py-1 text-[13px] font-semibold text-slate-600 border-y border-slate-200">Additional Charges</td>
                     </tr>
 
                     {renderChargeRow("rovCharges", "ROV / FOV Charges", { indent: true })}
@@ -1741,12 +1741,12 @@ export default function AddPrice() {
 
                     {/* Weight Threshold — pure KG value tied to Handling, no fixed/variable duality */}
                     <tr className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-1.5 border-r border-slate-200 font-medium text-slate-400 pl-6 text-[15px] uppercase tracking-wide">› Weight Threshold</td>
-                      <td className="p-1.5 border-r border-slate-200">
-                        <input type="number" min={0} max={FIELD_MAX.minWeight} placeholder="-" className="w-28 mx-auto block py-1.5 px-1 text-center border border-transparent hover:border-slate-200 focus:border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 font-medium transition-colors bg-transparent placeholder-slate-300 text-base" value={(priceRate.handlingCharges as any)?.threshholdweight || ""} onChange={e => handleRateChange("handlingCharges", "threshholdweight", e, FIELD_MAX.minWeight)} />
+                      <td className="px-1.5 py-1 border-r border-slate-200 font-medium text-slate-400 pl-6 text-[13px]">› Weight Threshold</td>
+                      <td className="px-1.5 py-1 border-r border-slate-200">
+                        <input type="number" min={0} max={FIELD_MAX.minWeight} placeholder="-" className="w-28 mx-auto block py-1 px-1 text-center border border-transparent hover:border-slate-200 focus:border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 font-medium transition-colors bg-transparent placeholder-slate-300 text-base" value={(priceRate.handlingCharges as any)?.threshholdweight || ""} onChange={e => handleRateChange("handlingCharges", "threshholdweight", e, FIELD_MAX.minWeight)} />
                       </td>
-                      <td className="p-1.5 border-r border-slate-200">
-                        <input type="number" disabled className="w-full py-1.5 px-1 text-center border border-transparent rounded-md font-medium bg-slate-50 text-slate-300 cursor-not-allowed text-base" placeholder="-" />
+                      <td className="px-1.5 py-1 border-r border-slate-200">
+                        <input type="number" disabled className="w-full py-1 px-1 text-center border border-transparent rounded-md font-medium bg-slate-50 text-slate-300 cursor-not-allowed text-base" placeholder="-" />
                       </td>
                       <td className="p-1">
                         <UnitSelect value="KG" readOnly />
@@ -1764,10 +1764,10 @@ export default function AddPrice() {
                         should only ever have to enter it once. Last row in Additional
                         Charges, not tucked away in Optional. */}
                     <tr className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-1.5 border-r border-slate-200 font-medium text-slate-700 pl-4 flex items-center gap-2 text-[15px]">
+                      <td className="px-1.5 py-1 border-r border-slate-200 font-medium text-slate-700 pl-4 flex items-center gap-2 text-[15px]">
                         <Scale size={17} className="text-blue-500"/> Volumetric Divisor
                       </td>
-                      <td className="p-1.5 border-r border-slate-200">
+                      <td className="px-1.5 py-1 border-r border-slate-200">
                         <input
                           type="number" min={0} max={NUMBER_FIELD_MAX.divisor}
                           className={cellInputClass} placeholder="-"
@@ -1781,7 +1781,7 @@ export default function AddPrice() {
                           }}
                         />
                       </td>
-                      <td className="p-1.5 border-r border-slate-200">{inactiveCell}</td>
+                      <td className="px-1.5 py-1 border-r border-slate-200">{inactiveCell}</td>
                       <td className="p-1">
                         <UnitSelect value="L×W×H ÷ N" readOnly />
                       </td>
@@ -1812,12 +1812,12 @@ export default function AddPrice() {
 
                         {/* Cheque Handling — plain ₹ value, no fixed/variable duality */}
                         <tr className="hover:bg-slate-50/50 transition-colors">
-                          <td className="p-1.5 border-r border-slate-200 font-medium text-slate-700 pl-6 text-[15px]">Cheque Handling Charges</td>
-                          <td className="p-1.5 border-r border-slate-200">
-                            <input type="number" min={0} max={NUMBER_FIELD_MAX.chequeHandlingCharges} className="w-full py-1.5 px-1 text-center border border-transparent hover:border-slate-200 focus:border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 font-medium transition-colors bg-transparent placeholder-slate-300 text-base" placeholder="-" value={priceRate.chequeHandlingCharges || ""} onChange={(e) => handleRateChange("chequeHandlingCharges", null, e, NUMBER_FIELD_MAX.chequeHandlingCharges)} />
+                          <td className="px-1.5 py-1 border-r border-slate-200 font-medium text-slate-700 pl-6 text-[15px]">Cheque Handling Charges</td>
+                          <td className="px-1.5 py-1 border-r border-slate-200">
+                            <input type="number" min={0} max={NUMBER_FIELD_MAX.chequeHandlingCharges} className="w-full py-1 px-1 text-center border border-transparent hover:border-slate-200 focus:border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 font-medium transition-colors bg-transparent placeholder-slate-300 text-base" placeholder="-" value={priceRate.chequeHandlingCharges || ""} onChange={(e) => handleRateChange("chequeHandlingCharges", null, e, NUMBER_FIELD_MAX.chequeHandlingCharges)} />
                           </td>
-                          <td className="p-1.5 border-r border-slate-200">
-                            <input type="number" disabled className="w-full py-1.5 px-1 text-center border border-transparent rounded-md font-medium bg-slate-50 text-slate-300 cursor-not-allowed text-base" placeholder="-" />
+                          <td className="px-1.5 py-1 border-r border-slate-200">
+                            <input type="number" disabled className="w-full py-1 px-1 text-center border border-transparent rounded-md font-medium bg-slate-50 text-slate-300 cursor-not-allowed text-base" placeholder="-" />
                           </td>
                           <td className="p-1">
                             <UnitSelect value="FLAT" readOnly />

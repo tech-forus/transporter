@@ -274,8 +274,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       type: isAuthenticated ? 'transporter_authenticated' : 'transporter_logged_out',
       companyName: user?.companyName || '',
       logoUrl: user?.logoUrl || '',
+      // The website shows "Courier lines" in its menu only to an aggregator's owner login.
+      isAggregator: (user as any)?.orgType === 'aggregator' && !(user as any)?.isLine && (user as any)?.role !== 'employee',
     }, '*');
-  }, [isAuthenticated, user?.companyName, user?.logoUrl]);
+  }, [isAuthenticated, user?.companyName, user?.logoUrl, (user as any)?.orgType, (user as any)?.isLine, (user as any)?.role]);
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
