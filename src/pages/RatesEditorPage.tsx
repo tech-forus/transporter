@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { Plus, Trash2, ArrowLeft, Check, Loader2, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 import ReconfirmModal, { type DiffItem } from '../components/ReconfirmModal';
+import ReversePickupToggle from '../components/ReversePickupToggle';
 import RatesSheetUpdate from '../components/RatesSheetUpdate';
 import LaneEndFields from '../components/LaneEndFields';
 import { useRateSetup } from '../hooks/useRateSetup';
@@ -465,6 +466,11 @@ const RatesEditorPage: React.FC = () => {
               </p>
             ) : (
               <>
+                {!linkId && (
+                  <div className="border-t border-slate-100 px-5 pt-3">
+                    <ReversePickupToggle value={priceRate.reversePickup as boolean | undefined} onChange={(v) => setPriceRate((p) => ({ ...p, reversePickup: v }))} />
+                  </div>
+                )}
                 {!linkId && (
                   <div className="space-y-2 border-t border-slate-100 px-5 py-3">
                     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Weight bands">

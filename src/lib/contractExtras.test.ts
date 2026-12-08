@@ -65,6 +65,16 @@ describe('carrier zones mapped by the extractor', () => {
     },
   };
 
+  it('asks for the pincode list only when a rate contract came without one', () => {
+    const contractOnly = { ...skyline, contract: { ...skyline.contract, zoneRates: { 'North-1': { 'North-1': 12 } } } };
+    expect(parseUtsfOutput(contractOnly).needsPincodes).toBe(true);
+    // the letterhead pincode must not become a one-pincode "N1" zone
+    const stray = parseUtsfOutput({ ...contractOnly, serviceability: { N1: { servedSingles: [110020] } }, pricing: { ...skyline.pricing, zoneRates: { N1: { N1: 12 } } } });
+    expect([stray.zoneLabels, stray.service, stray.needsPincodes]).toEqual([[], [], true]);
+    expect(parseUtsfOutput(mapped).needsPincodes).toBeFalsy();
+    expect(parseUtsfOutput(skyline).needsPincodes).toBe(false); // no zone prices read: nothing to place
+  });
+
   it('replaces the standard-zone guess with the carrier zones and their rates', () => {
     const r = parseUtsfOutput(mapped);
     expect(r.zoneLabels).toEqual(['Delhi-NCR', 'North-2']);

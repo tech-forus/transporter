@@ -10,14 +10,29 @@ interface Props {
   onChange: (v: PickupChoice) => void;
   /** Zone this pickup pincode falls in (from the uploaded service list), or null when it is not in the list. */
   zone: string | null;
+  /** The carrier's service zones; pickup areas are picked from these. */
+  zones: string[];
+  /** Zones the carrier picks up from as standard (priceRate.originZones). Empty = all zones. */
+  pickupZones: string[];
+  onPickupZonesChange: (zones: string[]) => void;
+  pincodeCount: number;
+  odaCount: number;
 }
 
-// One question instead of re-asking for an address: "do you pick up from the pincode we already have?", then how far around it
-// the transporter collects. Radius is 10-100 km; 10 / 50 / 100 are labelled.
-const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone }) => {
+// One question instead of re-asking for an address: "do you pick up from the pincode we already have?", then the standard
+// areas: zones picked up from (priceRate.originZones, which the calculator honours) and the zones delivered to.
+const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone, zones, pickupZones, onPickupZonesChange, pincodeCount, odaCount }) => {
   const [editing, setEditing] = useState(false);
   const pin = value.pincode || addressPincode || '';
   const sameAsAddress = !!addressPincode && pin === addressPincode;
+  const all = pickupZones.length === 0 || zones.every(z => pickupZones.includes(z));
+  // Every zone on = no limit (saved as empty); never let the last zone go off.
+  const toggle = (z: string) => {
+    const cur = all ? zones : zones.filter(x => pickupZones.includes(x));
+    const next = cur.includes(z) ? cur.filter(x => x !== z) : [...cur, z];
+    if (next.length === 0) return;
+    onPickupZonesChange(next.length === zones.length ? [] : next);
+  };
 
   return (
     <div className="mb-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#08141f]/50 p-4 space-y-4">
@@ -71,27 +86,33 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
         <p className="text-xs text-amber-700 dark:text-amber-400">This pincode is not in your service list, so its zone is unknown. Add it under Edit service zones.</p>
       )}
 
-      <div>
-        <div className="flex items-baseline justify-between">
-          <label htmlFor="pickupRadius" className="text-sm font-semibold text-slate-700 dark:text-white">How far around it do you collect?</label>
-          <span className="text-sm font-bold text-blue-600">{value.radiusKm ? `Up to ${value.radiusKm} km` : 'Not set'}</span>
+      {zones.length > 0 && (
+        <div>
+          <p className="text-sm font-semibold text-slate-700 dark:text-white">Where do you pick up from as standard?</p>
+          <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tap to switch a zone off. Shippers in a switched-off zone will not get your quote.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {zones.map(z => {
+              const on = all || pickupZones.includes(z);
+              return (
+                <button
+                  key={z}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(z)}
+                  className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] text-slate-500 dark:text-[#8fb0cf] line-through'}`}
+                >
+                  {z}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-white">Where do you deliver?</p>
+          <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">
+            All {zones.length} zone{zones.length === 1 ? '' : 's'} in your service list, {pincodeCount.toLocaleString()} pincodes
+            {odaCount > 0 ? `. ${odaCount.toLocaleString()} of them are ODA (out of delivery area) and charged extra.` : '.'}
+          </p>
         </div>
-        <input
-          id="pickupRadius"
-          type="range"
-          min={10}
-          max={100}
-          step={10}
-          value={value.radiusKm || 10}
-          onChange={e => onChange({ ...value, radiusKm: Number(e.target.value) })}
-          className="mt-2 w-full accent-blue-600"
-        />
-        <div className="relative mt-0.5 h-4 text-[11px] font-semibold text-slate-500 dark:text-[#8fb0cf]">
-          <span className="absolute left-0">10 km</span>
-          <span className="absolute left-[44.4%] -translate-x-1/2">50 km</span>
-          <span className="absolute right-0">100 km</span>
-        </div>
-      </div>
+      )}
     </div>
   );
 };

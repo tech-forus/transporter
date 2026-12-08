@@ -44,6 +44,7 @@ import {
 } from "../lib/standaloneUtsfExtraction";
 import { tryParseExcelClientSide, resolveOriginPincode, readWorkbookRows } from "../lib/clientExcelParser";
 import PickupReachCard, { type PickupChoice } from "../components/PickupReachCard";
+import ReversePickupToggle from "../components/ReversePickupToggle";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
 import { withContractExtras, describeOda, REVIEW_STORAGE_KEY, type ReviewItem } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
@@ -353,6 +354,9 @@ export default function AddPrice() {
   // Kept for debugging in React DevTools only — never rendered (transporters see TruckProgressAnimation).
   const [, setUploadLogs] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // The read found a rate contract but no pincode list: ask for it in plain words (see PincodeAsk below).
+  const [askPincodes, setAskPincodes] = useState(false);
+  const pincodeAskInputRef = useRef<HTMLInputElement>(null);
   const [gapReport, setGapReport] = useState<{ missingCharges: string[]; zoneNote: string | null } | null>(null);
   const uploadFileInputRef = useRef<HTMLInputElement>(null);
   // The zone-matrix step's compact upload panel is a SEPARATE mount from the
@@ -660,7 +664,7 @@ export default function AddPrice() {
     }
   }, [returningCheckDone, isReturningTransporter, wasAiPrefilled, uploadDismissed]);
 
-  const addUploadFiles = (incoming: FileList | File[]) => {
+  const addUploadFiles = (incoming: FileList | File[], category?: UploadItem['category']): UploadItem[] => {
     const arr = Array.from(incoming);
     const next: UploadItem[] = [];
     let remainingSlots = MAX_UPLOAD_FILES - uploadFiles.length;
@@ -678,19 +682,52 @@ export default function AddPrice() {
         toast.error(`"${f.name}" is too big — files must be under 10 MB.`);
         continue;
       }
-      next.push({ file: f, id: Math.random().toString(36).slice(2), category: guessCategory(f.name) });
+      next.push({ file: f, id: Math.random().toString(36).slice(2), category: category ?? guessCategory(f.name) });
       remainingSlots--;
     }
     setUploadFiles(prev => [...prev, ...next]);
+    return next;
   };
+  // Pincode list added after a contract-only read: read it TOGETHER with the contract, so the contract's zones get their pincodes.
+  const addPincodeListAndReread = (incoming: FileList) => {
+    const added = addUploadFiles(incoming, 'zone_data');
+    if (added.length) runExtractionAndApply([...uploadFiles, ...added]);
+  };
+  const pincodeAsk = (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="flex items-center gap-2 text-sm font-bold text-amber-800">
+        <AlertTriangle size={16} className="flex-shrink-0" /> You've uploaded only your rate list
+      </p>
+      <p className="mt-1 text-sm text-slate-600">
+        We've read your prices. Now add your <b>pincode list</b>: the file that shows which pincodes you deliver to, and which of them are ODA (out of delivery area).
+        Without it, customers can't find you for their pincode.
+      </p>
+      <button
+        type="button"
+        onClick={() => pincodeAskInputRef.current?.click()}
+        className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-lg shadow-sm transition-colors"
+      >
+        <Upload size={14} /> Add pincode list
+      </button>
+      <input
+        ref={pincodeAskInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        accept={Array.from(ACCEPTED_EXTENSIONS).join(',')}
+        onChange={e => { if (e.target.files) addPincodeListAndReread(e.target.files); e.target.value = ''; }}
+      />
+      <p className="mt-2 text-xs text-slate-500">Excel, CSV or PDF all work. No list? Continue, and pick the areas you serve in the next step.</p>
+    </div>
+  );
   const removeUploadFile = (id: string) => setUploadFiles(prev => prev.filter(f => f.id !== id));
 
   // Merges freshly-extracted data onto whatever's already in priceRate/zoneRates
   // — a second upload round (filling a gap the first round left) must ADD to
   // what's there, not wipe it out. A field counts as "already filled" if it's
   // non-zero; only blank ones get overwritten by the new extraction.
-  const runExtractionAndApply = async () => {
-    if (uploadFiles.length === 0) {
+  const runExtractionAndApply = async (files: UploadItem[] = uploadFiles) => {
+    if (files.length === 0) {
       toast.error('Please add at least one file first.');
       return;
     }
@@ -710,8 +747,8 @@ export default function AddPrice() {
       // and pdfs".
       const EXCEL_EXTS = new Set(['.xlsx', '.xls', '.csv']);
       const extOf = (name: string) => '.' + name.split('.').pop()!.toLowerCase();
-      const excelFiles = uploadFiles.filter(f => EXCEL_EXTS.has(extOf(f.file.name)));
-      const otherFiles = uploadFiles.filter(f => !EXCEL_EXTS.has(extOf(f.file.name)));
+      const excelFiles = files.filter(f => EXCEL_EXTS.has(extOf(f.file.name)));
+      const otherFiles = files.filter(f => !EXCEL_EXTS.has(extOf(f.file.name)));
 
       const localResults: ParsedUtsfResult[] = [];
       const needsBackend: UploadItem[] = [...otherFiles];
@@ -827,6 +864,7 @@ export default function AddPrice() {
       setZoneRates(workingZoneRates);
       setZonePincodeData(workingZonePincodeData);
       setWasAiPrefilled(true);
+      setAskPincodes(allResults.some(r => r.needsPincodes) && !allResults.some(r => r.carrierZones));
       setUploadStatus('success');
 
       // Gap report — tell them exactly what's still missing, not just "review
@@ -1173,7 +1211,7 @@ export default function AddPrice() {
     if (to < 0 || filled.length !== 1 || filled[0] === to) return;
     setZoneRates(zoneRates.map((row, i) => (i === to ? zoneRates[filled[0]] : i === filled[0] ? row.map(() => 0) : row)));
   };
-  const pickupForSave = { pickupPincode: effectivePickup || undefined, pickupRadiusKm: pickup.radiusKm > 0 ? pickup.radiusKm : undefined };
+  const pickupForSave = { pickupPincode: effectivePickup || undefined, pickupRadiusKm: undefined }; // the km question is gone: pickup areas are zones now (priceRate.originZones)
   const zoneRatesFullyPopulated = zoneRates.length > 0 && zoneRates.every(row => row.some(v => v > 0));
   const zoneRatesPartiallyPopulated = zoneRates.some(row => row.some(v => v > 0)) && !zoneRatesFullyPopulated;
   // At least one zone-rate cell must be filled before Save & Continue is allowed —
@@ -1246,6 +1284,7 @@ export default function AddPrice() {
       if (showZonePicker) { setShowZonePicker(false); return; }
       if (showZoneUploadPanel) { setShowZoneUploadPanel(false); return; }
       if (step > 0) { goBack(); return; }
+      if (isReturningTransporter && !showUploadStep) { openUploadScreen(); return; }
       if (isReturningTransporter) {
         // Nothing is saved to the account until Save on the last step: say so before leaving (the draft stays on this device).
         if (hasUnsavedPricingDraft() && !window.confirm('Leave without saving? What you entered is kept on this device, but your rates are only saved to your account when you press Save on the last step.')) return;
@@ -1257,7 +1296,7 @@ export default function AddPrice() {
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showZonePicker, showZoneUploadPanel, step, isReturningTransporter]);
+  }, [showZonePicker, showZoneUploadPanel, step, isReturningTransporter, showUploadStep]);
 
   // ── Side panel ────────────────────────────────────────────────────────────
   // Any step can be opened from here in any order; handleSubmit re-checks
@@ -1479,7 +1518,7 @@ export default function AddPrice() {
 
                 <button
                   type="button"
-                  onClick={runExtractionAndApply}
+                  onClick={() => runExtractionAndApply()}
                   disabled={uploadFiles.length === 0}
                   className="mt-4 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg shadow-sm transition-colors"
                 >
@@ -1505,7 +1544,7 @@ export default function AddPrice() {
 
             {uploadStatus === 'success' && (
               <div className="mt-5">
-                {zonePincodeData.length > 0 ? (
+                {askPincodes ? pincodeAsk : zonePincodeData.length > 0 ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                     <p className="flex items-center gap-2 text-sm font-bold text-emerald-700">
                       <CheckCircle2 size={16} className="flex-shrink-0" /> We've received your delivery pincodes
@@ -1526,7 +1565,7 @@ export default function AddPrice() {
                 <div className="mt-3 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={() => { setUploadStatus('idle'); setUploadFiles([]); }}
+                    onClick={() => { setUploadStatus('idle'); setUploadFiles([]); setAskPincodes(false); }}
                     className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-white font-semibold text-sm rounded-lg transition-colors"
                   >
                     <Upload size={14} /> Upload more documents
@@ -1603,6 +1642,8 @@ export default function AddPrice() {
               // steps it just goes to the previous step, same as every other back
               // button in this onboarding flow.
               if (step > 0) { goBack(); return; }
+              // A signed-up transporter came from this page's own upload screen: go back to it, not out to the website (Bookings).
+              if (isReturningTransporter) { openUploadScreen(); return; }
               goBackToUpload();
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm rounded-lg transition-colors flex-shrink-0"
@@ -1989,7 +2030,7 @@ export default function AddPrice() {
                           {uploadError && <p className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">{uploadError}</p>}
                           <button
                             type="button"
-                            onClick={runExtractionAndApply}
+                            onClick={() => runExtractionAndApply()}
                             disabled={uploadFiles.length === 0}
                             className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg transition-colors"
                           >
@@ -2003,7 +2044,7 @@ export default function AddPrice() {
                           <div className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400 mb-2">
                             <CheckCircle2 size={16} /> Document read — zone rates below updated where found
                           </div>
-                          {gapReport?.zoneNote && (
+                          {askPincodes ? <div className="mb-2">{pincodeAsk}</div> : gapReport?.zoneNote && (
                             <p className="text-xs text-amber-700 dark:text-amber-400 mb-2">{gapReport.zoneNote}</p>
                           )}
                           <button
@@ -2035,7 +2076,15 @@ export default function AddPrice() {
                 </Card>
               ) : (
                 <Card>
-                  <PickupReachCard addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone} />
+                  <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
+                  <PickupReachCard
+                    addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
+                    zones={zoneLabels}
+                    pickupZones={((priceRate as any).originZones as string[] | undefined) ?? []}
+                    onPickupZonesChange={z => setPriceRate(p => ({ ...p, originZones: z.length ? z : undefined } as PriceRate))}
+                    pincodeCount={zonePincodeData.length}
+                    odaCount={zonePincodeData.filter(e => e.isOda).length}
+                  />
                   <div className="mb-2 flex justify-end">
                     <button type="button" onClick={openZonePicker} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700">
                       <MapPin size={13} /> Edit service zones

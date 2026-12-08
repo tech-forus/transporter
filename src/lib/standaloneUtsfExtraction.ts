@@ -179,6 +179,8 @@ export interface ParsedUtsfResult {
   extras?: ContractExtras;
   /** Zones are the carrier's own, mapped to pincodes by the extractor: they arrive with their pincodes, like a pincode + price sheet. */
   carrierZones?: boolean;
+  /** A rate contract was read (prices by the carrier's own zones) but no pincode list came with it: ask for one. */
+  needsPincodes?: boolean;
 }
 
 // Same parsing rules as SignUpPage.tsx's startAiExtraction (UTSF v2.1 shape,
@@ -278,7 +280,12 @@ export function parseUtsfOutput(utsf: any): ParsedUtsfResult {
   // so they replace the standard-zone guess, the same shape a "pincode + zone + price" sheet gives.
   const cz = carrierZones(utsf);
   if (cz) return { ...base, ...cz, zoneCount: cz.zoneLabels.length, totalPincodes: cz.service.length, assumedZones: [], carrierZones: true };
-  return { ...base, zoneLabels, zoneMatrix, service, zoneCount, totalPincodes };
+  // Prices by the carrier's own zones but no pincode list to place them: the zones cannot be used until that list arrives.
+  const needsPincodes = !!utsf?.contract?.zoneRates && Object.keys(utsf.contract.zoneRates).length > 0;
+  // A contract with no pincode list: the 1-3 pincodes found are the letterhead/address, not coverage (the extractor's own rule),
+  // so the standard-zone guess built on them (e.g. "N1, 1 pincode") is dropped until the real list arrives.
+  if (needsPincodes && service.length <= 3) return { ...base, zoneLabels: [], zoneMatrix: [], service: [], zoneCount: 0, totalPincodes: 0, needsPincodes };
+  return { ...base, zoneLabels, zoneMatrix, service, zoneCount, totalPincodes, needsPincodes };
 }
 
 /** utsf.contract.service ([[pincode, zone, isOda]]) + zoneRates keyed by the carrier's zones, or null when absent. */

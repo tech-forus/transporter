@@ -79,6 +79,14 @@ describe('planRatesUpdate: an updated rate sheet becomes a preview of what chang
     expect(plan.diff.map((d) => d.path)).toEqual(expect.arrayContaining(['priceRate.gstPct.variable', 'zoneRates.N1.N1']));
   });
 
+  it('takes the GST % and the volumetric divisor the document reader found (Skyline: GST 18, 1 CFT = 7 kg -> 4045)', () => {
+    const plan = planRatesUpdate(current, [sheet({ pricing: pricing({ gst: 18, divisor: 4045 }) as never })]);
+    expect(plan.priceRate.gstPct).toEqual({ variable: 18, fixed: 0 });
+    expect(plan.priceRate.divisor).toBe(4045);
+    expect(plan.priceRate.kFactor).toBe(4045);
+    expect(planRatesUpdate(current, [sheet({ pricing: pricing({ gst: 0, divisor: 0 }) as never })]).priceRate.divisor).toBe(5000); // not stated: kept
+  });
+
   it('never mutates what you pass in', () => {
     const before = JSON.stringify(current);
     planRatesUpdate(current, [sheet({ zoneLabels: ['N1', 'W1'], zoneMatrix: [[99, 99], [99, 99]] })]);

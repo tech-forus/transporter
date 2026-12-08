@@ -39,8 +39,11 @@ function chargePatch(r: ParsedUtsfResult): Rate {
   if (set(p.appointmentCharges)) out.appointmentCharges = both(p.appointmentCharges);
   if (set(p.insuranceCharges)) out.insuaranceCharges = both(p.insuranceCharges); // (sic) the stored key
   if (set(p.handlingCharges)) out.handlingCharges = { ...both(p.handlingCharges), threshholdweight: p.handlingCharges.thresholdWeight };
-  const gst = (r as any)._gstPct;
+  // GST: the client sheet reader's _gstPct, else the document reader's gst. Divisor: only when the document states one
+  // (e.g. "1 CFT = 7 kg" = 4045). Without these the calculator priced without GST and on the default 5000 divisor.
+  const gst = (r as any)._gstPct ?? p.gst;
   if (typeof gst === 'number' && gst > 0) out.gstPct = { variable: gst, fixed: 0 };
+  if (p.divisor > 0) { out.divisor = p.divisor; out.kFactor = p.divisor; }
   return out;
 }
 
