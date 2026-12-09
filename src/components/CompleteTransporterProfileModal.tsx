@@ -449,7 +449,8 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
           <form className="mt-6 space-y-4" onSubmit={handleSubmit(onSubmit)}>
           {modalStep === 'details' && (
             <>
-            <div className="flex items-center justify-between">
+            {/* Individual accounts are not offered on the website; the app keeps the toggle. */}
+            <div className={`${IS_WEB ? 'hidden' : 'flex'} items-center justify-between`}>
               <span className="text-[12px] font-medium text-slate-600">I am a</span>
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
                 <button type="button" onClick={() => switchAccountType(false)}

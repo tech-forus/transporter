@@ -49,10 +49,10 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
         <button
           type="button"
           onClick={openPicker}
-          className="group flex w-full items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-left transition-colors hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+          className="group flex w-full flex-wrap items-start gap-x-2 gap-y-1 rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
         >
-          <MapPin size={16} className="flex-none text-stone-400" />
-          <span title={shown || undefined} className={`min-w-0 flex-1 truncate text-[13px] leading-snug ${shown ? 'text-slate-900' : 'text-stone-400'}`}>
+          <MapPin size={16} className="mt-0.5 flex-none text-stone-400" />
+          <span title={shown || undefined} className={`min-w-0 basis-[60%] flex-1 whitespace-normal break-words text-[13px] leading-snug ${shown ? 'text-slate-900' : 'text-stone-400'}`}>
             {shown || 'Add your office address'}
           </span>
           {confirmed ? (
