@@ -614,7 +614,18 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
       {hasLocation && (
         <div className="space-y-2 pt-1 border-t border-slate-100 md:border-t-0 md:pt-0">
           {value.formattedAddress && (
-            <p className="text-xs text-slate-500">{value.formattedAddress}</p>
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Pin is on this location</p>
+              <p className="mt-0.5 text-[13px] font-medium leading-snug text-slate-800">{value.formattedAddress}</p>
+              <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">Your address will be saved as</p>
+              <p className="mt-0.5 break-words text-[13px] leading-snug text-slate-800" data-testid="address-preview">
+                {[value.flatNumber, value.buildingName, value.landmark && `Near ${value.landmark}`, value.formattedAddress]
+                  .map((x) => (typeof x === 'string' ? x.trim() : ''))
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">Add your flat / unit number below. It is added at the start of the address.</p>
+            </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-3">
             <div>

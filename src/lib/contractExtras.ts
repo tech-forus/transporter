@@ -103,3 +103,76 @@ export function describeOda(oda: any): string | null {
   if (oda.type === 'per_shipment') return `₹${oda.minimum || oda.fixedAmount || 0} per shipment`;
   return null;
 }
+
+// ── Plain-words charges ───────────────────────────────────────────────────────
+// A transporter can type a charge the way their rate card says it ("Minimum ₹75 or 0.2% of invoice value,
+// whichever is higher") and we turn it into the numbers our calculator uses. Returns null when it is not clear.
+
+export type ParsedCharge =
+  | { kind: 'flat'; fixed: number }
+  | { kind: 'per_kg'; perKg: number }
+  | { kind: 'per_kg_min'; perKg: number; minimum: number }
+  | { kind: 'pct'; pct: number; basis?: 'invoice' | 'freight' }
+  | { kind: 'pct_min'; pct: number; minimum: number; basis?: 'invoice' | 'freight' };
+
+export function parseChargeSentence(raw: string): ParsedCharge | null {
+  let t = String(raw || '').toLowerCase().replace(/,/g, '');
+  t = t.replace(/(\d+(?:\.\d+)?)\s*\/-/g, '₹$1').replace(/\b(?:rs\.?|inr|rupees?)\s*/g, '₹').replace(/₹\s+/g, '₹');
+  t = t.replace(/(\d+(?:\.\d+)?)\s*₹/g, '₹$1');
+  if (!t.trim()) return null;
+
+  let perKg: number | null = null;
+  t = t.replace(/₹?(\d+(?:\.\d+)?)\s*(?:\/|per\s*)\s*(?:kg|kgs|kilo|kilogram)s?\b/, (_m, n) => { perKg = Number(n); return ' '; });
+  let pct: number | null = null;
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)/, (_m, n) => { pct = Number(n); return ' '; });
+  const money = [...t.matchAll(/₹(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1])).filter((n) => Number.isFinite(n));
+  const basis: 'invoice' | 'freight' | undefined = /invoice|declared|goods|consignment value|cargo value|\bvalue\b/.test(raw.toLowerCase()) ? 'invoice'
+    : /freight|base|basic/.test(raw.toLowerCase()) ? 'freight' : undefined;
+  const bad = (n: number | null) => n != null && !(n > 0);
+
+  if (bad(perKg) || bad(pct) || money.some((n) => !(n > 0))) return null;
+  if (perKg != null) return money.length ? { kind: 'per_kg_min', perKg, minimum: Math.max(...money) } : { kind: 'per_kg', perKg };
+  if (pct != null) return money.length ? { kind: 'pct_min', pct, minimum: Math.max(...money), ...(basis ? { basis } : {}) } : { kind: 'pct', pct, ...(basis ? { basis } : {}) };
+  if (money.length === 1) return { kind: 'flat', fixed: money[0] };
+  return null;
+}
+
+/** One line of what we understood, shown back to the user before they apply it. */
+export function describeParsedCharge(p: ParsedCharge): string {
+  const on = (b?: string) => (b === 'invoice' ? ' of invoice value' : b === 'freight' ? ' of freight' : '');
+  switch (p.kind) {
+    case 'flat': return `₹${p.fixed} per shipment`;
+    case 'per_kg': return `₹${p.perKg} per kg`;
+    case 'per_kg_min': return `₹${p.perKg} per kg, but not less than ₹${p.minimum}`;
+    case 'pct': return `${p.pct}%${on(p.basis)}`;
+    case 'pct_min': return `${p.pct}%${on(p.basis)}, but not less than ₹${p.minimum}`;
+  }
+}
+
+/** "Minimum ₹75 or 0.2% of invoice value, whichever is higher" for a charge saved in the typed (document) shape. */
+export function describeTypedCharge(d: any): string | null {
+  if (!d || typeof d !== 'object') return null;
+  const on = d.basis === 'invoice' ? ' of invoice value' : d.basis === 'freight' ? ' of freight' : '';
+  if (d.combine === 'max') return `Minimum ₹${d.fixed} or ${d.variable}%${on}, whichever is higher`;
+  if (d.basis && Number(d.variable) > 0) return `${d.variable}%${on}${Number(d.fixed) > 0 ? `, minimum ₹${d.fixed}` : ''}`;
+  return describeOda(d);
+}
+
+// ── Review items, in the transporter's own words ─────────────────────────────
+// The reader names fields the way the data is stored (priceRate.rovCharges.basis). A first-time user should see a
+// plain question and what we did, not field names.
+const REVIEW_PLAIN: Array<{ test: RegExp; title: string; say: (r: ReviewItem) => string }> = [
+  { test: /rov|fov/i, title: 'ROV / FOV charge', say: () => 'Your document gives a percentage but does not say what it is taken on. We have taken it on the invoice value. Please check the ROV / FOV row below.' },
+  { test: /gst/i, title: 'GST', say: () => 'We could not tell if your rates already include GST or if GST is added on top. Please check the GST % row below.' },
+  { test: /min.?weight/i, title: 'Minimum weight', say: () => 'Your document gives different minimum weights (for example train and air). We used 25 kg for road. Please check "Min Chargeable Wt" below.' },
+  { test: /service area|unzoned/i, title: 'Areas not priced', say: (r) => `${r.quote ? r.quote.replace(/^\s*/, '') + ' are' : 'Some pincodes are'} not in any zone of your rate card, so they have no price yet. Add them to a zone if you deliver there.` },
+  { test: /weight slab/i, title: 'Heavier weights', say: () => 'Your document has separate rates for heavier shipments. The table below shows the lightest band. Please check the heavier ones.' },
+  { test: /oda/i, title: 'ODA charge', say: () => 'Please check how your out-of-delivery-area (ODA) charge is set below.' },
+];
+
+export function plainReview(r: ReviewItem): { title: string; text: string; quote: string } {
+  const hit = REVIEW_PLAIN.find((p) => p.test.test(r.field));
+  if (hit) return { title: hit.title, text: hit.say(r), quote: r.quote };
+  const title = r.field.replace(/^priceRate\./, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._]+/g, ' ').trim();
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), text: r.reason, quote: r.quote };
+}

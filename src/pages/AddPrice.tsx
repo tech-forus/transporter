@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, ChangeEvent, FormEvent } from "react";
+import React, { useState, useEffect, useRef, ChangeEvent, FormEvent } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { API_BASE_URL } from "../config/apiConfig";
@@ -46,9 +46,11 @@ import { tryParseExcelClientSide, resolveOriginPincode, readWorkbookRows } from 
 import PickupReachCard, { type PickupChoice } from "../components/PickupReachCard";
 import ReversePickupToggle from "../components/ReversePickupToggle";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
-import { withContractExtras, describeOda, REVIEW_STORAGE_KEY, type ReviewItem } from "../lib/contractExtras";
+import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
-import { Upload, X, CheckCircle2 } from "lucide-react";
+import { Upload, X, CheckCircle2, Undo2 } from "lucide-react";
+import OdaPicker, { readOda, writeOda, odaSummary } from "../components/OdaPicker";
+import ChargeSentenceInput from "../components/ChargeSentenceInput";
 
 // --- Type Definitions ---
 interface VariableFixed { variable: number; fixed: number; }
@@ -92,6 +94,7 @@ function priceRateForSave(rate: PriceRate, units: Record<string, 'FLAT' | 'PER K
   for (const [key, unit] of Object.entries(units)) {
     const d = out[key];
     if (!d || typeof d !== 'object') continue;
+    if (key === 'odaCharges') continue; // the ODA picker saves its own shape (per kg, flat, slabs...), the unit dropdown does not apply
     // "min Rs X or Y%" (combine) and per-kg-with-minimum ODA come from the document: saved exactly as read.
     if (key !== 'handlingCharges' && (d.combine === 'max' || d.type === 'per_kg_minimum' || d.type === 'per_shipment')) continue;
     if (unit === '% ON BASE') out[key] = { ...d, fixed: 0, perKg: 0 };
@@ -140,6 +143,7 @@ type PriceRate = {
   minCharges: VariableFixed;
   rovCharges: VariableFixed;
   odaCharges: VariableFixed;
+  odaMatrix?: any; // ODA slab table (weight x distance), written by the ODA picker
   handlingCharges: VariableFixedThreshold;
   greenTax: VariableFixed;
   hamaliCharges: VariableFixed;
@@ -422,6 +426,39 @@ export default function AddPrice() {
   });
   // Optional Charges accordion — closed by default, opens on click.
   const [showOptional, setShowOptional] = useState(false);
+  // Why the last Save failed, in words the user can act on. Shown as a banner (a toast disappears before it is read).
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // "Enter manually" was chosen on purpose, even though AI filled the form.
+  const [manualPicked, setManualPicked] = useState(false);
+
+  // Undo for the charges table: a first-time user exploring may change a charge by accident. Each pause in editing
+  // keeps one snapshot (charges + their unit), and Undo steps back through them.
+  const historyRef = useRef<string[]>([]);
+  const lastSnapRef = useRef('');
+  const [historyLen, setHistoryLen] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const snap = JSON.stringify({ priceRate, unitMode });
+      if (snap === lastSnapRef.current) return;
+      if (lastSnapRef.current) { historyRef.current.push(lastSnapRef.current); if (historyRef.current.length > 30) historyRef.current.shift(); }
+      lastSnapRef.current = snap;
+      setHistoryLen(historyRef.current.length);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [priceRate, unitMode]);
+  const undoCharges = () => {
+    const cur = JSON.stringify({ priceRate, unitMode });
+    // Edits made in the last half second are not saved as a step yet: undo throws those away first.
+    const target = cur !== lastSnapRef.current && lastSnapRef.current ? lastSnapRef.current : historyRef.current.pop();
+    if (!target) return;
+    lastSnapRef.current = target;
+    setHistoryLen(historyRef.current.length);
+    const t = JSON.parse(target);
+    setPriceRate(t.priceRate);
+    setUnitMode(t.unitMode);
+    toast.success('Undone');
+  };
+  const canUndo = historyLen > 0 || (lastSnapRef.current !== '' && lastSnapRef.current !== JSON.stringify({ priceRate, unitMode }));
 
   // Docket/Fuel/GST/ROV must be filled before the user can leave
   // this step or save the vendor — see MANDATORY_CHARGE_FIELDS above.
@@ -1087,6 +1124,7 @@ export default function AddPrice() {
     }
     isSubmittingRef.current = true;
     setLoading(true);
+    setSaveError(null);
 
     const zr: Record<string, Record<string, number>> = {};
     zoneLabels.forEach((from, i) => {
@@ -1124,7 +1162,9 @@ export default function AddPrice() {
         }
         navigate('/dashboard');
       } catch (err: any) {
-        toast.error(err.response?.data?.message || 'Save failed.');
+        const msg = err.response?.data?.message || 'Save failed. Please check your internet and try again.';
+        setSaveError(msg);
+        toast.error(msg, { duration: 8000 });
         console.error(err);
       } finally {
         setLoading(false);
@@ -1383,6 +1423,12 @@ export default function AddPrice() {
     )
   );
 
+  const setOdaState = (next: ReturnType<typeof readOda>) => {
+    const w = writeOda(next);
+    markPriceFieldTouched('odaCharges');
+    setPriceRate(prev => ({ ...prev, odaCharges: w.odaCharges as any, odaMatrix: w.odaMatrix }));
+  };
+
   const setUnit = (key: string, value: string) =>
     setUnitMode(prev => ({ ...prev, [key]: value as 'FLAT' | 'PER KG' | '% ON BASE' }));
 
@@ -1407,22 +1453,81 @@ export default function AddPrice() {
     const isMandatory = MANDATORY_CHARGE_FIELDS.some(f => f.key === key);
     const isMissing = showValidationErrors && isMandatory && missingMandatoryFields.some(f => f.key === key);
     const typed: any = data;
-    const readText = typed?.combine === 'max'
-      ? `Minimum ₹${typed.fixed} or ${typed.variable}%${typed.basis === 'invoice' ? ' of invoice value' : ''}, whichever is higher`
-      : describeOda(typed);
-    if (readText && key !== 'handlingCharges') {
+    const readText = describeTypedCharge(typed);
+    if (key === 'odaCharges') {
+      // ODA has its own picker: per kg, flat, per kg with a minimum, base + extra, or a weight/distance slab table.
+      const oda = readOda(priceRate.odaCharges as any, priceRate.odaMatrix);
+      const applyOda = (p: ParsedCharge) => {
+        if (p.kind === 'flat') setOdaState({ ...oda, enabled: true, custom: false, type: 'per_shipment', amount: p.fixed });
+        else if (p.kind === 'per_kg') setOdaState({ ...oda, enabled: true, custom: false, type: 'per_kg', rate: p.perKg });
+        else if (p.kind === 'per_kg_min') setOdaState({ ...oda, enabled: true, custom: false, type: 'per_kg_minimum', rate: p.perKg, minimum: p.minimum });
+        else toast.error('For ODA, write an amount like "₹8 per kg, minimum ₹800" or "₹500 per shipment".');
+      };
       return (
-        <tr key={key as string}>
-          <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3'}`}>{label}</td>
-          <td colSpan={3} className="p-1.5 text-[14px] text-slate-700">
-            {readText} <span className="text-slate-500">(from your document)</span>{' '}
-            <button type="button" className="text-indigo-600 underline text-[13px]" onClick={() => setPriceRate(prev => ({ ...prev, [key]: { variable: 0, fixed: 0 } }))}>Change</button>
-          </td>
-        </tr>
+        <React.Fragment key="odaCharges">
+          <tr className="hover:bg-slate-50/50 transition-colors">
+            <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3'}`}>{label}</td>
+            <td colSpan={2} className="px-2 py-1.5 border-r border-slate-200 text-[13px] text-slate-700">
+              {oda.enabled ? odaSummary(oda) || 'Set' : 'Not charged'}
+              {oda.type === 'matrix' && oda.enabled && oda.matrix.length > 0 && <span className="ml-1 text-slate-500">(weight / distance slabs)</span>}
+              {oda.custom && <span className="ml-1 text-slate-500">(from your document)</span>}
+            </td>
+            <td className="p-1"><OdaPicker state={oda} onChange={setOdaState} /></td>
+          </tr>
+          <tr>
+            <td colSpan={4} className="px-3 pb-2 pt-0.5">
+              <ChargeSentenceInput example="₹8 per kg, minimum ₹800" onApply={applyOda} />
+            </td>
+          </tr>
+        </React.Fragment>
       );
     }
+    if (readText && key !== 'handlingCharges') {
+      const applyTyped = (p: ParsedCharge) => {
+        markPriceFieldTouched(key as string);
+        if (p.kind === 'per_kg_min') { toast.error('This charge cannot be "per kg with a minimum". Use a flat amount, per kg, a percentage, or "minimum ₹X or Y%".'); return; }
+        const next: any =
+          p.kind === 'flat' ? { fixed: p.fixed, variable: 0 }
+          : p.kind === 'per_kg' ? { fixed: p.perKg, variable: 0 }
+          : p.kind === 'pct' ? { variable: p.pct, fixed: 0, basis: p.basis || 'invoice' }
+          : { combine: 'max', fixed: p.minimum, variable: p.pct, basis: p.basis || 'invoice' };
+        setPriceRate(prev => ({ ...prev, [key]: next }));
+        setUnit(key as string, p.kind === 'per_kg' ? 'PER KG' : p.kind === 'pct' ? '% ON BASE' : 'FLAT');
+      };
+      return (
+        <React.Fragment key={key as string}>
+          <tr>
+            <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3'}`}>{label}</td>
+            <td colSpan={3} className="p-1.5 text-[14px] text-slate-700">
+              {readText} <span className="text-slate-500">(from your document)</span>{' '}
+              <button type="button" className="text-indigo-600 underline text-[13px]" onClick={() => setPriceRate(prev => ({ ...prev, [key]: { variable: 0, fixed: 0 } }))}>Change</button>
+              <span className="ml-1 text-[12px] text-slate-400">(you can Undo)</span>
+            </td>
+          </tr>
+          <tr><td colSpan={4} className="px-3 pb-2"><ChargeSentenceInput example="Minimum ₹75 or 0.2% of invoice value, whichever is higher" onApply={applyTyped} /></td></tr>
+        </React.Fragment>
+      );
+    }
+    const sentenceRow = key === 'rovCharges' ? (
+      <tr key="rovCharges-words">
+        <td colSpan={4} className="px-3 pb-2 pt-0.5">
+          <ChargeSentenceInput example="Minimum ₹75 or 0.2% of invoice value, whichever is higher" onApply={(p) => {
+            markPriceFieldTouched(key as string);
+            if (p.kind === 'per_kg_min') { toast.error('This charge cannot be "per kg with a minimum". Use a flat amount, per kg, a percentage, or "minimum ₹X or Y%".'); return; }
+            const next: any =
+              p.kind === 'flat' ? { fixed: p.fixed, variable: 0 }
+              : p.kind === 'per_kg' ? { fixed: p.perKg, variable: 0 }
+              : p.kind === 'pct' ? { variable: p.pct, fixed: 0, basis: p.basis || 'invoice' }
+              : { combine: 'max', fixed: p.minimum, variable: p.pct, basis: p.basis || 'invoice' };
+            setPriceRate(prev => ({ ...prev, [key]: next }));
+            setUnit(key as string, p.kind === 'per_kg' ? 'PER KG' : p.kind === 'pct' ? '% ON BASE' : 'FLAT');
+          }} />
+        </td>
+      </tr>
+    ) : null;
     return (
-      <tr key={key as string} className={`hover:bg-slate-50/50 transition-colors ${isMissing ? 'bg-red-50/60' : ''}`}>
+      <React.Fragment key={key as string}>
+      <tr className={`hover:bg-slate-50/50 transition-colors ${isMissing ? 'bg-red-50/60' : ''}`}>
         <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3 flex items-center gap-1.5'}`}>
           {opts?.icon}{label}
           {isMandatory && <span className={isMissing ? 'text-red-600 font-bold' : 'text-red-500'} title="Required">*</span>}
@@ -1451,6 +1556,8 @@ export default function AddPrice() {
           <UnitSelect value={unit} onChange={(v) => setUnit(key as string, v)} />
         </td>
       </tr>
+      {sentenceRow}
+      </React.Fragment>
     );
   };
 
@@ -1730,6 +1837,13 @@ export default function AddPrice() {
           )}
         </motion.div>
 
+        {saveError && (
+          <div role="alert" className="mx-auto mb-2 max-w-6xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-[14px] text-red-800">
+            <p className="font-semibold">We could not save your rates</p>
+            <p className="mt-0.5">{saveError}</p>
+          </div>
+        )}
+
         {/* Only appears after a blocked Next/Save attempt — never shown proactively. */}
         {showValidationErrors && !mandatoryChargesComplete && (
           <p className="text-xs text-red-600 text-center -mt-1 mb-1">
@@ -1786,8 +1900,14 @@ export default function AddPrice() {
         {isReturningTransporter && (
           <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="How do you want to add your rates?">
             {([
-              { key: 'ai', on: wasAiPrefilled, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: 'Upload your rate card (PDF, Excel or photo). We read the charges and zones.', onClick: openUploadScreen },
-              { key: 'manual', on: !wasAiPrefilled, icon: <FileText size={16} />, title: 'Enter manually', text: 'Type your charges and pick the areas you serve.', onClick: () => {} },
+              { key: 'ai', on: wasAiPrefilled && !manualPicked, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: 'Upload your rate card (PDF, Excel or photo). We read the charges and zones.', onClick: () => { setManualPicked(false); openUploadScreen(); } },
+              { key: 'manual', on: !wasAiPrefilled || manualPicked, icon: <FileText size={16} />, title: 'Enter manually', text: 'Type your charges and pick the areas you serve.', onClick: () => {
+                // Close any upload screen and take them to the charges table, so the click visibly does something.
+                setManualPicked(true); setShowZonePicker(false); setShowUploadStep(false); setUploadDismissed(true);
+                setStep(0);
+                setTimeout(() => document.getElementById('addPriceForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+                toast('Type your charges in the table below. Anything you change can be undone.', { icon: '✍️' });
+              } },
             ] as const).map((o) => (
               <button
                 key={o.key}
@@ -1820,11 +1940,27 @@ export default function AddPrice() {
                   a first-time user two required columns (Variable %, Unit)
                   were hidden off to the right — this fade + hint makes that
                   visible instead of silently failing validation later. */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-3 py-2">
+                <p className="text-[12px] text-slate-500">Changed something by mistake? You can go back.</p>
+                <button type="button" onClick={undoCharges} disabled={!canUndo} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <Undo2 size={13} /> Undo last change
+                </button>
+              </div>
               {reviewItems.length > 0 && (
                 <div className="m-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[14px] text-amber-900">
-                  <p className="font-semibold">Please check {reviewItems.length === 1 ? 'this item' : `these ${reviewItems.length} items`} from your documents</p>
-                  <ul className="mt-1 list-disc pl-5 space-y-1">
-                    {reviewItems.map((r, i) => <li key={i}><b>{r.field}</b>: {r.reason}{r.quote ? <span className="text-amber-800"> (“{r.quote}”)</span> : null}</li>)}
+                  <p className="font-semibold">{reviewItems.length === 1 ? 'One thing to check' : `${reviewItems.length} things to check`} before you continue</p>
+                  <p className="mt-0.5 text-[13px] text-amber-800">We read your rate card. A few points were not clear, so please look at them in the table below.</p>
+                  <ul className="mt-2 space-y-2">
+                    {reviewItems.map((r, i) => {
+                      const v = plainReview(r);
+                      return (
+                        <li key={i} className="rounded-md bg-white/70 px-3 py-2">
+                          <p className="font-semibold text-amber-950">{v.title}</p>
+                          <p className="text-[13px]">{v.text}</p>
+                          {v.quote ? <p className="mt-0.5 text-[12px] text-amber-700">Your document says: “{v.quote}”</p> : null}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}

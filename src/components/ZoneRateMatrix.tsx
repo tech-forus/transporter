@@ -258,8 +258,14 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
 
   const clearAllRates = () => {
     const cleared = zoneLabels.map(() => zoneLabels.map(() => 0));
+    const before = zoneRates.map(r => [...r]);
     onRatesChange(cleared);
-    toast.success("All rates cleared");
+    toast((t) => (
+      <span className="flex items-center gap-3 text-sm">
+        All rates cleared
+        <button type="button" className="rounded-md bg-slate-900 px-2 py-1 text-xs font-semibold text-white" onClick={() => { onRatesChange(before); toast.dismiss(t.id); }}>Undo</button>
+      </span>
+    ), { duration: 10000 });
   };
 
   const copyRatesToClipboard = () => {
@@ -525,19 +531,28 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
         </div>
       )}
 
+      <p className="mb-1.5 text-[12px] text-slate-500">
+        Each <b>row</b> is where you pick up from. Each <b>column</b> is where you deliver to. Type the rate in <b>₹ per kg</b>.
+      </p>
       {/* Matrix Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-lg">
         {/* A minimum width per zone column, so a rate like 13.25 is never cut off; a wide matrix scrolls sideways instead. */}
-        <table className="w-full text-base border-collapse table-fixed" style={{ minWidth: 72 + activeZoneIndices.length * (expanded ? 110 : 84) }}>
+        <table className="w-full text-base border-collapse table-fixed" style={{ minWidth: 150 + activeZoneIndices.length * (expanded ? 120 : 100) }}>
+          <colgroup>
+            <col style={{ width: 150 }} />
+            {activeZoneIndices.map(j => <col key={zoneLabels[j]} />)}
+          </colgroup>
           <thead className="bg-slate-100">
-            <tr>
-              <th className="p-2 font-semibold text-slate-600 text-left border-r border-slate-200 sticky left-0 bg-slate-100 z-10 w-16">
-                From\To
+            <tr className="sticky top-0 z-20 bg-slate-100">
+              <th className="p-2 font-semibold text-slate-600 text-left border-r border-slate-200 sticky left-0 bg-slate-100 z-10 leading-tight">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">Pick up from ↓</span>
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">Deliver to →</span>
               </th>
               {activeZoneIndices.map(j => (
                 <th
                   key={zoneLabels[j]}
-                  className="p-1 text-center font-semibold text-slate-600 border-r border-slate-200 last:border-r-0"
+                  className="p-1.5 text-center text-[13px] font-semibold leading-tight text-slate-700 border-r border-slate-200 last:border-r-0 break-words"
+                  title={`Deliver to ${zoneLabels[j]}`}
                 >
                   {zoneLabels[j]}
                 </th>
@@ -549,9 +564,9 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
               const row = zoneRates[i];
               return (
               <tr key={i} className="border-t border-slate-200">
-                <td className="p-1 font-semibold text-slate-700 bg-slate-50 sticky left-0 z-10 border-r border-slate-200">
+                <td className="p-2 font-semibold text-slate-700 bg-slate-50 sticky left-0 z-10 border-r border-slate-200">
                   <div className="flex items-center gap-1 min-w-0">
-                    <span className="truncate">{zoneLabels[i]}</span>
+                    <span className="break-words text-[13px] leading-tight" title={`Pick up from ${zoneLabels[i]}`}>{zoneLabels[i]}</span>
                     {onRemoveZone && (
                       <button
                         type="button"
