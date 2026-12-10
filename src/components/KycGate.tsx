@@ -97,7 +97,7 @@ const KycGateInner: React.FC<PropsWithChildren> = ({ children }) => {
         {!bannerClaimed && (
           <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/40 dark:bg-amber-900/20">
-              <p className="text-sm text-amber-900 dark:text-amber-100"><b>Finish your KYC</b> to accept bookings and go public. Aadhaar or PAN, a live selfie and a few photos.</p>
+              <p className="text-sm text-amber-900 dark:text-amber-100"><b>Finish your KYC</b> to accept bookings and go public. Aadhaar, a live selfie, business photos, a cancelled cheque and a rent or ownership proof.</p>
               <button type="button" onClick={openKyc} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Start KYC</button>
             </div>
           </div>

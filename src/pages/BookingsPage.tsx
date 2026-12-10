@@ -1055,7 +1055,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
               )}
               {!kycDone && (
                 <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-                  <p className="min-w-0 text-sm text-slate-700 dark:text-[#cfe0f0]"><b>Finish KYC</b> <span className="text-slate-500 dark:text-[#8fb0cf]">· Aadhaar or PAN, a live selfie and a few photos. Needed to accept bookings.</span></p>
+                  <p className="min-w-0 text-sm text-slate-700 dark:text-[#cfe0f0]"><b>Finish KYC</b> <span className="text-slate-500 dark:text-[#8fb0cf]">· Aadhaar, selfie, photos, cancelled cheque and rent or ownership proof. Needed to accept bookings.</span></p>
                   <button type="button" onClick={openKyc} className={`inline-flex flex-none items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold ${needsRates ? 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
                     Start KYC
                   </button>
