@@ -93,7 +93,7 @@ describe('ChargesEditor', () => {
     fireEvent.change(input, { target: { value: '4' } });
     expect(input.value).toBe('4');
     expect(saves.filter(([k]) => k === 'odaCharges').pop()[1]).toMatchObject({ billingType: 'per_kg', perKg: 4 });
-    fireEvent.click(screen.getByText('Flat Fee'));
+    fireEvent.click(screen.getByText('Flat fee'));
     const amount = screen.getByText('Flat Amount').parentElement!.querySelector('input')!;
     fireEvent.change(amount, { target: { value: '250' } });
     expect(amount.value).toBe('250');
@@ -102,7 +102,7 @@ describe('ChargesEditor', () => {
   it("ODA picker opens Add Vendor's options when switched to Yes", () => {
     render(<ChargesEditor rate={{ ...base, odaCharges: { fixed: 0, variable: 0 } }} onChange={vi.fn()} showErrors />);
     fireEvent.change(screen.getByLabelText('ODA charged'), { target: { value: 'yes' } });
-    for (const label of ['Per KG', 'Flat Fee', 'Per KG, with a Floor (+Min)', 'Base + Extra Beyond Limit (+Extra)', 'Weight / Distance Slabs (Matrix)', 'Negotiable']) {
+    for (const label of ['Per kg', 'Flat fee', 'Per kg, with a minimum', 'Fixed amount + extra per kg', 'Slabs by weight and distance', 'Negotiable']) {
       expect(screen.getByText(label)).toBeTruthy();
     }
   });
