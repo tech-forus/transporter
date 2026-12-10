@@ -23,7 +23,6 @@ import { TermsModal } from '../components/TermsModal';
 import IndividualLaneRatesStep, { type LaneRate } from '../components/IndividualLaneRatesStep';
 import AddressLocationPicker, { type AddressLocationValue } from '../components/AddressLocationPicker';
 import { geocodeAddress } from '../services/geoApi';
-import { IS_WEB } from '../config/host';
 import OfficeAddressField from '../components/OfficeAddressField';
 import { useModalIframePin } from '../hooks/useModalIframePin';
 import { clearPricingDraft } from '../utils/pricingDraft';
