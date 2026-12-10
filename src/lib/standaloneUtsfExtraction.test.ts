@@ -7,7 +7,7 @@ vi.mock('axios', () => ({
   },
 }));
 
-const sse = (lines: object[]) => {
+const sse = (lines: (string | object)[]) => {
   const enc = new TextEncoder();
   return new Response(new ReadableStream({
     start(c) { for (const l of lines) c.enqueue(enc.encode(`data: ${JSON.stringify(l)}\n\n`)); c.close(); },
@@ -39,6 +39,20 @@ describe('document reading survives a dropped connection', () => {
     const p = runUtsfExtraction([file], 'acme', () => {});
     await vi.runAllTimersAsync();
     expect(await p).toEqual({ ok: 1 });
+  });
+
+  it('retries an upload that is cut off, without starting over', async () => {
+    const axios = (await import('axios')).default as any;
+    axios.post.mockClear(); let n = 0;
+    axios.post.mockImplementation(async (url: string) => {
+      if (url.endsWith('/upload') && n++ === 0) throw Object.assign(new Error('Network Error'), { isAxiosError: true });
+      return { data: { success: true } };
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sse([{ __done__: true, exitCode: 0, downloadToken: 't3' }])));
+    const p = runUtsfExtraction([file], 'acme', () => {});
+    await vi.runAllTimersAsync();
+    expect(await p).toEqual({ ok: 1 });
+    expect(axios.post.mock.calls.filter((c: any[]) => String(c[0]).endsWith('/upload'))).toHaveLength(2);
   });
 
   it('a real processor error is not retried', async () => {
