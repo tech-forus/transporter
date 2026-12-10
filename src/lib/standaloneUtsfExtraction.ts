@@ -55,6 +55,18 @@ export interface UploadItem {
 const KYC_NAME = /aadh?a+r|\bpan\b(?! ?india)|gst ?(registration|reg|certificate|cert)|certificate|cheque|passport|voter|driving ?licen|\bkyc\b|\bphoto ?id\b/i;
 export const isKycDocument = (name: string) => KYC_NAME.test(name.replace(/[_\-.]+/g, ' '));
 
+// A dropped connection (no reply at all) is worth asking again; a real answer from the server (even an error) is not.
+const connectionDropped = (e: any) => e instanceof TypeError || (e?.isAxiosError && !e.response);
+async function retryIfDropped<T>(what: string, run: () => Promise<T>, onLog: (line: string) => void): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await run(); } catch (e: any) {
+      if (!connectionDropped(e) || attempt >= 3) throw e;
+      onLog(`[INFO] Connection dropped while ${what} — trying again...`);
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  }
+}
+
 export async function runUtsfExtraction(
   allFiles: UploadItem[],
   workspaceNameHint: string,
@@ -71,7 +83,7 @@ export async function runUtsfExtraction(
   const safeName = `${baseName}_${suffix}`;
 
   onLog('[INFO] Setting up processing workspace...');
-  const createRes = await axios.post(`${API_BASE_URL}/api/utsf-generator/transporter`, { name: safeName }, { withCredentials: true });
+  const createRes = await retryIfDropped('setting up', () => axios.post(`${API_BASE_URL}/api/utsf-generator/transporter`, { name: safeName }, { withCredentials: true }), onLog);
   if (!createRes.data?.success) throw new Error('Could not allocate a processing workspace.');
   onLog('[OK] Workspace ready.');
 
@@ -80,7 +92,7 @@ export async function runUtsfExtraction(
     const fd = new FormData();
     fd.append('files', item.file);
     fd.append('subfolder', item.category);
-    await axios.post(`${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/upload`, fd, { withCredentials: true });
+    await retryIfDropped('uploading', () => axios.post(`${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/upload`, fd, { withCredentials: true }), onLog);
     onLog(`[OK] Uploaded "${item.file.name}" as [${item.category.replace('_', ' ')}]`);
   }
   onLog('[AI] Reading your documents...');
