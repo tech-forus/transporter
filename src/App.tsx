@@ -32,6 +32,7 @@ import TransporterInviteBanner from './components/TransporterInviteBanner';
 import InviteTransportersPage from './pages/InviteTransportersPage';
 import ReferralAttachGate from './components/ReferralAttachGate';
 import GoPublicPage from './pages/GoPublicPage';
+import DashboardPage from './pages/DashboardPage';
 import RatesEditorPage from './pages/RatesEditorPage';
 import SetupLanesPage from './pages/SetupLanesPage';
 import { pathAfterProfile } from './hooks/useRateSetup';
@@ -232,6 +233,7 @@ function App() {
           <Route path="/invite" element={<PrivateRoute><MainLayout><KycGate><InviteTransportersPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/profile/fleet" element={<PrivateRoute><MainLayout><KycGate><FleetPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/profile/bids" element={<PrivateRoute><MainLayout><KycGate><BidsPage /></KycGate></MainLayout></PrivateRoute>} />
+          <Route path="/overview" element={<PrivateRoute><MainLayout><KycGate><DashboardPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/bookings" element={<PrivateRoute><MainLayout><KycGate><BookingsSwitch /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/lines" element={<PrivateRoute><MainLayout><KycGate><LinesPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/notifications" element={<PrivateRoute><MainLayout><NotificationsPage /></MainLayout></PrivateRoute>} />
