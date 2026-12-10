@@ -21,9 +21,9 @@ export interface OdaState {
 export const ODA_OPTIONS: { type: OdaType; label: string; blurb: string }[] = [
   { type: 'per_kg', label: 'Per kg', blurb: 'Same rate for every kg.' },
   { type: 'per_shipment', label: 'Flat fee', blurb: 'One fixed amount per shipment.' },
-  { type: 'per_kg_minimum', label: 'Per kg, with a minimum', blurb: 'Per kg, but never less than a set amount.' },
-  { type: 'per_kg_excess', label: 'Fixed amount + extra per kg', blurb: 'Fixed up to a weight, then extra per kg.' },
-  { type: 'matrix', label: 'Slabs by weight and distance', blurb: 'Different amounts for different ranges.' },
+  { type: 'per_kg_minimum', label: 'Per kg + minimum', blurb: 'Per kg, but never less than a set amount.' },
+  { type: 'per_kg_excess', label: 'Fixed + extra per kg', blurb: 'Fixed up to a weight, then extra per kg.' },
+  { type: 'matrix', label: 'Weight / distance slabs', blurb: 'Different amounts for different ranges.' },
   { type: 'negotiable', label: 'Negotiable', blurb: 'Decided at the time of booking.' },
 ];
 
@@ -109,7 +109,7 @@ const Modal: React.FC<{ title: string; sub: string; onClose: () => void; wide?: 
   return createPortal(
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" style={pin} onClick={onClose}>
       <div role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-        className={`flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-[#0d2438] ${wide ? 'max-w-4xl' : 'max-w-[440px]'}`}>
+        className={`flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-[#0d2438] ${wide ? 'max-w-4xl' : 'max-w-[480px]'}`}>
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5 dark:border-[#1d3f5c] dark:bg-white/5">
           <div>
             <h3 className="text-sm font-bold text-slate-800 dark:text-white">{title}</h3>
@@ -220,46 +220,47 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
           ) : (
             <button type="button" onClick={() => setTyping(true)} className="mb-2 text-[12px] font-semibold text-indigo-600 hover:underline">Type it in words instead</button>
           ))}
-          <div role="radiogroup" aria-label="ODA charge type" className="space-y-1.5">
+          {/* Six choices as a 2-column grid; the chosen one's fields open in ONE panel below. Nothing stacks, so it fits without scrolling. */}
+          <div role="radiogroup" aria-label="ODA charge type" className="grid grid-cols-2 gap-1.5">
             {ODA_OPTIONS.map((opt) => {
               const active = !state.custom && state.type === opt.type;
               return (
-                <div key={opt.type} className={`rounded-xl border transition-colors ${active ? 'border-blue-400 bg-blue-50/60 dark:bg-white/5' : 'border-slate-200 hover:border-slate-300 dark:border-[#1d3f5c]'}`}>
-                  <button type="button" role="radio" aria-checked={active} onClick={() => pick(opt.type)} className="flex w-full items-start gap-2.5 px-3 py-2 text-left">
-                    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${active ? 'border-blue-500' : 'border-slate-300'}`}>{active && <span className="h-2 w-2 rounded-full bg-blue-500" />}</span>
-                    <span className="min-w-0 flex flex-wrap items-baseline gap-x-2">
-                      <span className={`text-[13px] font-semibold ${active ? 'text-blue-800 dark:text-blue-300' : 'text-slate-700 dark:text-white'}`}>{opt.label}</span>
-                      <span className="text-[11px] text-slate-500">{opt.blurb}</span>
-                    </span>
-                  </button>
-                  {active && (
-                    <div className="flex flex-wrap gap-2 px-3 pb-3 pl-9 pt-0.5">
-                      {opt.type === 'per_kg' && <Field label="Rate" unit="₹/KG" value={state.rate} onChange={(rate) => set({ rate })} autoFocus />}
-                      {opt.type === 'per_shipment' && <Field label="Flat Amount" unit="₹" value={state.amount} onChange={(amount) => set({ amount })} autoFocus />}
-                      {opt.type === 'per_kg_minimum' && <>
-                        <Field label="Rate" unit="₹/KG" value={state.rate} onChange={(rate) => set({ rate })} autoFocus />
-                        <Field label="Minimum Floor" hint="Charge never drops below this" unit="₹" value={state.minimum} onChange={(minimum) => set({ minimum })} />
-                      </>}
-                      {opt.type === 'per_kg_excess' && <>
-                        <Field label="Base Amount" hint="Covers weight up to the limit" unit="₹" value={state.base} onChange={(b) => set({ base: b })} autoFocus />
-                        <Field label="Weight Limit" hint="Base amount applies up to here" unit="KG" value={state.limit} onChange={(limit) => set({ limit })} />
-                        <Field label="Extra Rate" hint="Only on weight above the limit" unit="₹/KG" value={state.extra} onChange={(extra) => set({ extra })} />
-                      </>}
-                      {opt.type === 'matrix' && (
-                        <div>
-                          <button type="button" onClick={() => { setOpen(false); setMatrixOpen(true); }} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100">
-                            {state.matrix.length ? 'Edit Slab Table →' : 'Configure Slab Table →'}
-                          </button>
-                          {state.matrix.length > 0 && <p className="mt-1.5 text-[10px] text-slate-400">{state.matrix.length} row(s) configured.</p>}
-                        </div>
-                      )}
-                      {opt.type === 'negotiable' && <p className="text-[11px] text-slate-400">No amount needed. Shippers see "Negotiable".</p>}
-                    </div>
-                  )}
-                </div>
+                <button key={opt.type} type="button" role="radio" aria-checked={active} onClick={() => pick(opt.type)}
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[13px] font-semibold transition-colors ${active ? 'border-blue-400 bg-blue-50/70 text-blue-800 dark:bg-white/5 dark:text-blue-300' : 'border-slate-200 text-slate-700 hover:border-slate-300 dark:border-[#1d3f5c] dark:text-white'}`}>
+                  <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${active ? 'border-blue-500' : 'border-slate-300'}`}>{active && <span className="h-2 w-2 rounded-full bg-blue-500" />}</span>
+                  {opt.label}
+                </button>
               );
             })}
           </div>
+          {(() => {
+            const opt = ODA_OPTIONS.find((o) => !state.custom && state.type === o.type);
+            if (!opt) return null;
+            return (
+              <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 dark:border-[#1d3f5c] dark:bg-white/5">
+                <p className="mb-2 text-[12px] text-slate-500">{opt.blurb}</p>
+                <div className="flex flex-wrap gap-2">
+                  {opt.type === 'per_kg' && <Field label="Rate" unit="₹/KG" value={state.rate} onChange={(rate) => set({ rate })} autoFocus />}
+                  {opt.type === 'per_shipment' && <Field label="Flat Amount" unit="₹" value={state.amount} onChange={(amount) => set({ amount })} autoFocus />}
+                  {opt.type === 'per_kg_minimum' && <>
+                    <Field label="Rate" unit="₹/KG" value={state.rate} onChange={(rate) => set({ rate })} autoFocus />
+                    <Field label="Minimum" unit="₹" value={state.minimum} onChange={(minimum) => set({ minimum })} />
+                  </>}
+                  {opt.type === 'per_kg_excess' && <>
+                    <Field label="Fixed amount" unit="₹" value={state.base} onChange={(b) => set({ base: b })} autoFocus />
+                    <Field label="Up to weight" unit="KG" value={state.limit} onChange={(limit) => set({ limit })} />
+                    <Field label="Extra per kg" unit="₹/KG" value={state.extra} onChange={(extra) => set({ extra })} />
+                  </>}
+                  {opt.type === 'matrix' && (
+                    <button type="button" onClick={() => { setOpen(false); setMatrixOpen(true); }} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-[12px] font-bold text-blue-700 hover:bg-blue-50">
+                      {state.matrix.length ? `Edit slab table (${state.matrix.length} row${state.matrix.length === 1 ? '' : 's'}) →` : 'Set up slab table →'}
+                    </button>
+                  )}
+                  {opt.type === 'negotiable' && <p className="text-[12px] text-slate-500">No amount needed. Shippers see "Negotiable".</p>}
+                </div>
+              </div>
+            );
+          })()}
         </Modal>
       )}
 

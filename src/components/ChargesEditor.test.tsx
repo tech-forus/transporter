@@ -102,7 +102,7 @@ describe('ChargesEditor', () => {
   it("ODA picker opens Add Vendor's options when switched to Yes", () => {
     render(<ChargesEditor rate={{ ...base, odaCharges: { fixed: 0, variable: 0 } }} onChange={vi.fn()} showErrors />);
     fireEvent.change(screen.getByLabelText('ODA charged'), { target: { value: 'yes' } });
-    for (const label of ['Per kg', 'Flat fee', 'Per kg, with a minimum', 'Fixed amount + extra per kg', 'Slabs by weight and distance', 'Negotiable']) {
+    for (const label of ['Per kg', 'Flat fee', 'Per kg + minimum', 'Fixed + extra per kg', 'Weight / distance slabs', 'Negotiable']) {
       expect(screen.getByText(label)).toBeTruthy();
     }
   });
