@@ -80,24 +80,24 @@ interface StepDef {
 
 const STEPS: StepDef[] = [
   { key: 'aadhaar', title: 'Aadhaar Card', description: "Upload the company representative's Aadhaar card." },
-  { key: 'selfie', title: 'Live Selfie', description: "Take a live selfie of the same person right now, for identity verification against the Aadhaar card — this must be captured live, not uploaded from your gallery." },
-  { key: 'businessPhotos', title: 'Business Location Photos', description: `Upload at least ${MIN_BUSINESS_PHOTOS} photos of your office/warehouse from different angles — camera capture or file upload, either is fine.` },
-  { key: 'vehicleRc', title: 'Vehicle RC', description: 'Registration Certificate of one vehicle. You can add more vehicles later from your profile.' },
-  { key: 'driverDl', title: 'Driver DL', description: "One driver's license. You can add more drivers later from your profile." },
+  { key: 'selfie', title: 'Live Selfie', description: 'Take a selfie now. We match it to your Aadhaar. Gallery photos are not accepted.' },
+  { key: 'businessPhotos', title: 'Business Location Photos', description: `Add at least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse, from different angles.` },
+  { key: 'vehicleRc', title: 'Vehicle RC', description: 'RC of one vehicle. You can add more later from your profile.' },
+  { key: 'driverDl', title: 'Driver DL', description: "One driver's licence. You can add more later from your profile." },
 ];
 
 // An aggregator sells through couriers: it gives ID, selfie and premises photos; the vehicle and driver papers are optional
 // (the courier can also add them on each booking).
 const forAggregator = (s: StepDef): StepDef =>
   s.key === 'aadhaar' ? { ...s, title: 'Aadhaar or PAN card', description: 'Upload the Aadhaar card or PAN card of the company representative.' }
-  : s.key === 'vehicleRc' ? { ...s, optional: true, title: 'Vehicle RC (optional)', description: 'Only if you own a vehicle. Otherwise skip: the courier can add vehicle details on each booking.' }
-  : s.key === 'driverDl' ? { ...s, optional: true, title: 'Driver DL (optional)', description: 'Only if you have a driver. Otherwise skip: the courier can add driver details on each booking.' }
+  : s.key === 'vehicleRc' ? { ...s, optional: true, description: 'Only if you own a vehicle. The courier can add it on each booking.' }
+  : s.key === 'driverDl' ? { ...s, optional: true, description: 'Only if you have a driver. The courier can add one on each booking.' }
   : s;
 
 // Every account: the vehicle and driver papers are optional (a carrier can add them later from the profile).
 const forBusiness = (s: StepDef): StepDef =>
-  s.key === 'vehicleRc' ? { ...s, optional: true, description: 'Optional: registration certificate of one vehicle, if you have one. You can add vehicles later from your profile.' }
-  : s.key === 'driverDl' ? { ...s, optional: true, description: "Optional: one driver's license, if you have one. You can add drivers later from your profile." }
+  s.key === 'vehicleRc' ? { ...s, optional: true, description: 'RC of one vehicle, if you have one. You can add more later from your profile.' }
+  : s.key === 'driverDl' ? { ...s, optional: true, description: "One driver's licence, if you have one. You can add more later from your profile." }
   : s;
 
 const validateFile =(file: File): string | null => {
@@ -132,7 +132,7 @@ function AadhaarPreview({ file }: { file: File }) {
         </div>
       )}
       <p className="text-xs text-slate-500">
-        This is the Aadhaar card you just submitted — make sure your face in the selfie matches this person.
+        Your face must match this Aadhaar.
       </p>
     </div>
   );
@@ -269,6 +269,9 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     return true;
   };
 
+  // An optional step with nothing entered: the button says Skip.
+  const skipping = !!step.optional && (step.key === 'vehicleRc' ? !singleFiles.vehicleRc && !vehicleNumber.trim() : step.key === 'driverDl' ? !singleFiles.driverDl && !driverName.trim() : false);
+
   const handleNext = () => {
     if (!canAdvance()) return;
     if (stepIndex < steps.length - 1) {
@@ -330,7 +333,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   }
 
   return (
-    <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-5">
+    <div className={`${step.key === 'selfie' ? 'max-w-3xl' : 'max-w-lg'} w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-4`}>
       <div>
         <h2 className="text-lg font-bold text-slate-800">{partial ? 'Re-upload Your Documents' : 'Complete Your KYC'}</h2>
         <p className="text-sm text-slate-500">Step {stepIndex + 1} of {steps.length}</p>
@@ -352,7 +355,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       </div>
 
       <div>
-        <h3 className="font-bold text-slate-800">{step.title}</h3>
+        <h3 className="font-bold text-slate-800">{step.title.replace(/\s*\(optional\)$/i, '')}{step.optional ? ' (OPTIONAL)' : ''}</h3>
         <p className="text-sm text-slate-500 mt-1">{step.description}</p>
         {rejectedReason && (
           <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">
@@ -408,7 +411,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       )}
 
       {step.key === 'selfie' ? (
-        <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-2 md:items-start">
           {singleFiles.aadhaar && <AadhaarPreview file={singleFiles.aadhaar} />}
           <LiveSelfieCapture
             capturedFile={singleFiles.selfie}
@@ -502,7 +505,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         >
           {submitting ? (
             <><Loader2 className="animate-spin" size={18} /> Submitting...</>
-          ) : stepIndex < steps.length - 1 ? 'Next' : 'Submit'}
+          ) : skipping ? 'Skip' : stepIndex < steps.length - 1 ? 'Next' : 'Submit'}
         </button>
       </div>
     </div>
