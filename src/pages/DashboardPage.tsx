@@ -6,7 +6,7 @@ import { buildSampleDemand, summarise } from '../lib/demandSample';
 
 import DemandMapIndia from '../components/demand/DemandMapIndia';
 
-const MIN_KM = 50, MAX_KM = 1500;
+const MIN_KM = 1, MAX_KM = 100;
 
 /** Eases a displayed number toward its target so changes read as motion, not a jump. */
 function useCountUp(target: number) {
@@ -43,7 +43,7 @@ const Stat: React.FC<{ icon: React.ReactNode; value: string; label: string; help
 const DashboardPage: React.FC = () => {
   const data = useMemo(buildSampleDemand, []);
   const accent = useMemo(accentHex, []);
-  const [radius, setRadius] = useState(350);
+  const [radius, setRadius] = useState(50);
   const reach = useMemo(() => summarise(data, radius), [data, radius]);
   const totalShippers = useMemo(() => data.cells.reduce((s, c) => s + c.shippers, 0), [data]);
   const inReach = useCountUp(reach.shippers);
@@ -104,7 +104,7 @@ const DashboardPage: React.FC = () => {
               <span className="text-2xl font-black tabular-nums text-slate-900 dark:text-white">{radius.toLocaleString()} <span className="text-sm font-semibold text-slate-500">km</span></span>
             </div>
             <input
-              id="reach" type="range" min={MIN_KM} max={MAX_KM} step={10} value={radius}
+              id="reach" type="range" min={MIN_KM} max={MAX_KM} step={1} value={radius}
               onChange={e => setRadius(Number(e.target.value))}
               aria-valuetext={`${radius} kilometres`}
               style={{ background: `linear-gradient(to right, ${accent} ${pct}%, rgba(100,116,139,0.25) ${pct}%)` }}
