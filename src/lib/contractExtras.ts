@@ -117,15 +117,15 @@ export type ParsedCharge =
 
 export function parseChargeSentence(raw: string): ParsedCharge | null {
   let t = String(raw || '').toLowerCase().replace(/,/g, '');
-  t = t.replace(/(\d+(?:\.\d+)?)\s*\/-/g, '₹$1').replace(/\b(?:rs\.?|inr|rupees?)\s*/g, '₹').replace(/₹\s+/g, '₹');
-  t = t.replace(/(\d+(?:\.\d+)?)\s*₹/g, '₹$1');
+  t = t.replace(/(\d*\.?\d+)\s*\/-/g, '₹$1').replace(/\b(?:rs\.?|inr|rupees?)\s*/g, '₹').replace(/₹\s+/g, '₹');
+  t = t.replace(/(\d*\.?\d+)\s*₹/g, '₹$1');
   if (!t.trim()) return null;
 
   let perKg: number | null = null;
-  t = t.replace(/₹?(\d+(?:\.\d+)?)\s*(?:\/|per\s*)\s*(?:kg|kgs|kilo|kilogram)s?\b/, (_m, n) => { perKg = Number(n); return ' '; });
+  t = t.replace(/₹?(\d*\.?\d+)\s*(?:\/|per\s*)\s*(?:kg|kgs|kilo|kilogram)s?\b/, (_m, n) => { perKg = Number(n); return ' '; });
   let pct: number | null = null;
-  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)/, (_m, n) => { pct = Number(n); return ' '; });
-  const money = [...t.matchAll(/₹(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1])).filter((n) => Number.isFinite(n));
+  t = t.replace(/(\d*\.?\d+)\s*(?:%|percent|per\s*cent)/, (_m, n) => { pct = Number(n); return ' '; });
+  const money = [...t.matchAll(/₹(\d*\.?\d+)/g)].map((m) => Number(m[1])).filter((n) => Number.isFinite(n));
   const basis: 'invoice' | 'freight' | undefined = /invoice|declared|goods|consignment value|cargo value|\bvalue\b/.test(raw.toLowerCase()) ? 'invoice'
     : /freight|base|basic/.test(raw.toLowerCase()) ? 'freight' : undefined;
   const bad = (n: number | null) => n != null && !(n > 0);

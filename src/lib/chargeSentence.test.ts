@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { parseChargeSentence, describeParsedCharge, plainReview } from './contractExtras';
 
 describe('parseChargeSentence', () => {
+  it('reads a number typed without a leading zero (.2 is 0.2, not 2)', () => {
+    expect(parseChargeSentence('Minimum ₹75 or .2% of invoice value, whichever is higher')).toEqual({ kind: 'pct_min', pct: 0.2, minimum: 75, basis: 'invoice' });
+    expect(parseChargeSentence('.5%')).toMatchObject({ kind: 'pct', pct: 0.5 });
+    expect(parseChargeSentence('₹.5 per kg')).toMatchObject({ kind: 'per_kg', perKg: 0.5 });
+    expect(parseChargeSentence('2%')).toMatchObject({ pct: 2 });
+    expect(parseChargeSentence('75.50 /-')).toMatchObject({ kind: 'flat', fixed: 75.5 });
+  });
   it('reads "minimum or percent, whichever is higher"', () => {
     expect(parseChargeSentence('Minimum ₹75 or 0.2% of invoice value, whichever is higher')).toEqual({ kind: 'pct_min', pct: 0.2, minimum: 75, basis: 'invoice' });
     expect(parseChargeSentence('FOV will be minimum 75/- or 0.2% whichever will be higher')).toMatchObject({ kind: 'pct_min', pct: 0.2, minimum: 75 });
