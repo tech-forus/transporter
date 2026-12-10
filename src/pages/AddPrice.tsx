@@ -2148,15 +2148,6 @@ export default function AddPrice() {
                 </Card>
               ) : (
                 <Card>
-                  <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
-                  <PickupReachCard
-                    addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
-                    zones={zoneLabels}
-                    pickupZones={((priceRate as any).originZones as string[] | undefined) ?? []}
-                    onPickupZonesChange={z => setPriceRate(p => ({ ...p, originZones: z.length ? z : undefined } as PriceRate))}
-                    pincodeCount={zonePincodeData.length}
-                    odaCount={zonePincodeData.filter(e => e.isOda).length}
-                  />
                   <div className="mb-2 flex justify-end">
                     <button type="button" onClick={openZonePicker} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700">
                       <MapPin size={13} /> Edit service zones
@@ -2171,6 +2162,15 @@ export default function AddPrice() {
                     title="Zone-to-Zone Rates"
                     subtitle={<>Per-kilogram rate between each zone — use <strong>Bulk Paste</strong> to import from Excel.</>}
                   />
+                  <div className="mt-3">
+                    <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
+                    <PickupReachCard
+                      addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
+                      zones={zoneLabels}
+                      pickupZones={((priceRate as any).originZones as string[] | undefined) ?? []}
+                      onPickupZonesChange={z => setPriceRate(p => ({ ...p, originZones: z.length ? z : undefined } as PriceRate))}
+                    />
+                  </div>
                 </Card>
               )}
             </motion.div>
