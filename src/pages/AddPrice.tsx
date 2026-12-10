@@ -735,11 +735,10 @@ export default function AddPrice() {
   const pincodeAsk = (
     <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
       <p className="flex items-center gap-2 text-sm font-bold text-amber-800">
-        <AlertTriangle size={16} className="flex-shrink-0" /> You've uploaded only your rate list
+        <AlertTriangle size={16} className="flex-shrink-0" /> Add your pincode list too
       </p>
       <p className="mt-1 text-sm text-slate-600">
-        We've read your prices. Now add your <b>pincode list</b>: the file that shows which pincodes you deliver to, and which of them are ODA (out of delivery area).
-        Without it, customers can't find you for their pincode.
+        We read your rates. Now add the list of pincodes you deliver to. Without it, customers can't find you.
       </p>
       <button
         type="button"
@@ -756,7 +755,7 @@ export default function AddPrice() {
         accept={Array.from(ACCEPTED_EXTENSIONS).join(',')}
         onChange={e => { if (e.target.files) addPincodeListAndReread(e.target.files); e.target.value = ''; }}
       />
-      <p className="mt-2 text-xs text-slate-500">Excel, CSV or PDF all work. No list? Continue, and pick the areas you serve in the next step.</p>
+      <p className="mt-2 text-xs text-slate-500">No list? Tap Continue and pick your areas next.</p>
     </div>
   );
   const removeUploadFile = (id: string) => setUploadFiles(prev => prev.filter(f => f.id !== id));
@@ -1615,8 +1614,7 @@ export default function AddPrice() {
           <div className="mx-auto max-w-xl bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200/60 dark:border-[#1d3f5c] p-5 sm:p-6">
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">Add your routes & rates</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-[#8fb0cf]">
-              Upload your rate card, zone/pincode coverage sheet, or serviceability doc — PDF, Excel, CSV, Word, or photos of the papers all work.
-              We'll read them and fill in the rest for you. If anything's missing or unclear, we'll tell you exactly what — so you can add it yourself or upload another document that covers it.
+              Upload your rate card and pincode list together. PDF, Excel, CSV, Word or photos all work. We'll read them for you.
             </p>
 
             {(uploadStatus === 'idle' || uploadStatus === 'failed') && (
