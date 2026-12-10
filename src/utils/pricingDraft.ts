@@ -83,6 +83,16 @@ export function loadZonePincodes(): ZonePincode[] {
   } catch { return []; }
 }
 
+/** Zone names when this tab's session storage has none (new tab, restored browser): the saved rate table's, else the saved pincode list's. */
+export function savedZoneLabels(): string[] | null {
+  try {
+    const saved = JSON.parse(read(ZONE_KEY) || 'null');
+    if (Array.isArray(saved?.labels) && saved.labels.length > 0) return saved.labels;
+  } catch { /* unreadable: try the pincode list */ }
+  const pins = loadZonePincodes();
+  return pins.length > 0 ? Array.from(new Set(pins.map((e) => e.zone))) : null;
+}
+
 /** Anything typed or picked that has not been saved to the account yet. */
 export function hasUnsavedPricingDraft(): boolean {
   return readTouched().length > 0 || !!read(ZONE_KEY) || !!read(ZONE_PINCODES_KEY);

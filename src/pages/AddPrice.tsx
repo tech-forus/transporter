@@ -35,7 +35,7 @@ import {
   DEFAULT_PRICE_RATE as SHARED_DEFAULT_PRICE_RATE,
   markPriceFieldTouched,
   rememberPricingOwner,
-  clearPricingDraft, saveZonePincodes, loadZonePincodes, hasUnsavedPricingDraft, type ZonePincode,
+  clearPricingDraft, saveZonePincodes, loadZonePincodes, savedZoneLabels, hasUnsavedPricingDraft, type ZonePincode,
 } from "../utils/pricingDraft";
 import {
   ACCEPTED_EXTENSIONS, MAX_UPLOAD_FILES, MAX_FILE_SIZE, guessCategory,
@@ -623,16 +623,7 @@ export default function AddPrice() {
 
       // The pincode list and the rate table are kept in localStorage; the zone names above only in this tab's session storage.
       // A new tab or a restored browser session therefore had pincodes ("Zones added") but no zones for the table to show.
-      if (!arr) {
-        try {
-          const saved = JSON.parse(localStorage.getItem('transporter_zone_rates') || 'null');
-          if (Array.isArray(saved?.labels) && saved.labels.length > 0) arr = saved.labels;
-        } catch (_) {}
-      }
-      if (!arr) {
-        const persisted = loadZonePincodes();
-        if (persisted.length > 0) arr = Array.from(new Set(persisted.map(e => e.zone)));
-      }
+      if (!arr) arr = savedZoneLabels();
 
       if (arr) {
         setZoneLabels(arr);
