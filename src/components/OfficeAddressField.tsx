@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, Pencil, X } from 'lucide-react';
 import AddressLocationPicker, { type AddressLocationValue } from './AddressLocationPicker';
 import { IS_WEB } from '../config/host';
+import { useModalIframePin } from '../hooks/useModalIframePin';
 
 // Business signup, step 1: shows the office address (the GST-registered one until the
 // transporter confirms it on the map) and lets them refine it with Google suggestions and a
@@ -26,6 +27,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<AddressLocationValue>(value);
   const confirmed = isLocationConfirmed(value);
+  const pin = useModalIframePin(open); // keeps the pop-up on the visible screen inside the auto-height iframe
 
   const openPicker = () => { setDraft(value); setOpen(true); };
 
@@ -69,24 +71,26 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
 
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-sm"
+          style={pin}
           onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="office-address-title" className="relative my-8 w-full max-w-md md:max-w-3xl rounded-2xl bg-white p-6 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="office-address-title" className="relative flex max-h-[calc(100vh-1.5rem)] w-full max-w-md md:max-w-3xl flex-col rounded-2xl bg-white p-4 shadow-2xl sm:p-5">
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
               <X size={18} />
             </button>
-            <h3 id="office-address-title" className="text-lg font-bold text-slate-800">Confirm your office location</h3>
-            <p className="mb-4 mt-1 text-sm text-slate-500">Search, drag the pin, or use your location. Then add your flat or unit number.</p>
+            <h3 id="office-address-title" className="mb-3 pr-8 text-base font-bold text-slate-800">Confirm your office location</h3>
 
-            <AddressLocationPicker
-              value={draft}
-              onChange={setDraft}
-              initialSearchAddress={gstAddress}
-              autoRequestLocation={false}
-            />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <AddressLocationPicker
+                value={draft}
+                onChange={setDraft}
+                initialSearchAddress={gstAddress}
+                autoRequestLocation={false}
+              />
+            </div>
 
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-3 flex items-center gap-3">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200">
                 Cancel
               </button>
@@ -99,8 +103,8 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
                 Save address
               </button>
             </div>
-            {!isLocationConfirmed(draft) && (
-              <p className="mt-2 text-center text-[11px] text-slate-400">{IS_WEB ? 'Pin your location to save.' : 'Pin your location and add a flat or unit number to save.'}</p>
+            {!IS_WEB && !isLocationConfirmed(draft) && (
+              <p className="mt-1.5 text-center text-[11px] text-slate-400">Pin your location and add a flat or unit number to save.</p>
             )}
           </div>
         </div>

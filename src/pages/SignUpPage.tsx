@@ -1497,14 +1497,15 @@ export default function SignUpPage() {
       // sends their OTP; without it VerifyOtpPage shows "OTP sent" but none
       // ever went out.
       if (otpNow) {
-        try {
-          await axios.post(`${API_BASE_URL}/api/transporter/auth/send-otp`, {
-            email: formData.email || undefined,
-            phone: formData.phone || undefined,
-          });
-        } catch (otpErr: any) {
+        // Not awaited: the email + WhatsApp/SMS send takes seconds and the OTP page already shows its own resend timer, so
+        // go there now instead of holding the user on this form. A failure surfaces as a toast on the OTP page.
+        axios.post(`${API_BASE_URL}/api/transporter/auth/send-otp`, {
+          email: formData.email || undefined,
+          phone: formData.phone || undefined,
+        }).catch((otpErr: any) => {
           console.warn('[signup] initial send-otp failed, VerifyOtpPage will retry on Resend:', otpErr?.response?.data?.message || otpErr.message);
-        }
+          toast.error(otpErr?.response?.data?.message || "Couldn't send the OTP. Tap Resend on this screen.");
+        });
         navigate('/transporter-verify-otp');
       } else {
         navigate('/addprice');
@@ -2256,7 +2257,7 @@ export default function SignUpPage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center p-3"
             style={addressGatePin}
           >
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
@@ -2264,13 +2265,14 @@ export default function SignUpPage() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md md:max-w-3xl p-5 sm:p-6 my-4 sm:my-8"
+              className="relative flex max-h-[calc(100vh-1.5rem)] flex-col bg-white rounded-2xl shadow-2xl w-full max-w-md md:max-w-3xl p-4 sm:p-5"
             >
-              <h3 className="text-lg font-bold text-slate-800">Confirm your office location</h3>
-              <p className="text-sm text-slate-500 mt-1 mb-4">
-                Google couldn't place your GST address exactly. Search your office or drag the pin: pickups are routed here.
+              <h3 className="text-base font-bold text-slate-800">Confirm your office location</h3>
+              <p className="text-[13px] text-slate-500 mb-3">
+                We couldn't place your GST address exactly. Pickups are routed to the pin.
               </p>
 
+              <div className="min-h-0 flex-1 overflow-y-auto">
               <AddressLocationPicker
                 value={{
                   flatNumber: formData.flatNumber || '',
@@ -2288,6 +2290,7 @@ export default function SignUpPage() {
                 // Open on the GST pincode with nothing pinned; "Use my current location" stays one click away.
                 areaHint={accountType === 'business' && formData.pincode ? [formData.pincode, formData.stateName, 'India'].filter(Boolean).join(', ') : undefined}
                 autoRequestLocation={accountType !== 'business'}
+                referenceAddress={accountType === 'business' ? formData.address : undefined}
                 onChange={(v: AddressLocationValue) => {
                   setFormData(prev => ({
                     ...prev,
@@ -2312,8 +2315,9 @@ export default function SignUpPage() {
                   if (r.state) setFormData(prev => (prev.stateName ? prev : { ...prev, stateName: r.state }));
                 }}
               />
+              </div>
 
-              <div className="mt-6 flex items-center gap-3">
+              <div className="mt-3 flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setAddressGateOpen(false)}

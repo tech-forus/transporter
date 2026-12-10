@@ -426,6 +426,8 @@ export default function AddPrice() {
   });
   // Optional Charges accordion — closed by default, opens on click.
   const [showOptional, setShowOptional] = useState(false);
+  // Charge rows whose "write it in words" box is open. It stays closed until the user asks for it.
+  const [editingCharge, setEditingCharge] = useState<Record<string, boolean>>({});
   // Why the last Save failed, in words the user can act on. Shown as a banner (a toast disappears before it is read).
   const [saveError, setSaveError] = useState<string | null>(null);
   // "Enter manually" was chosen on purpose, even though AI filled the form.
@@ -1318,25 +1320,43 @@ export default function AddPrice() {
     window.parent?.postMessage({ type: 'transporter_iframe_nav_state', canGoBack: false }, '*');
   }, []);
 
+  // One "go back one level" for both the app's back button (message below) and the browser/website Back button (popstate below).
+  const handleBackAction = () => {
+    if (showZonePicker) { setShowZonePicker(false); return; }
+    if (showZoneUploadPanel) { setShowZoneUploadPanel(false); return; }
+    if (step > 0) { goBack(); return; }
+    if (isReturningTransporter && !showUploadStep) { openUploadScreen(); return; }
+    if (isReturningTransporter) {
+      // Nothing is saved to the account until Save on the last step: say so before leaving (the draft stays on this device).
+      if (hasUnsavedPricingDraft() && !window.confirm('Leave without saving? What you entered is kept on this device, but your rates are only saved to your account when you press Save on the last step.')) return;
+      navigate('/dashboard');
+      return;
+    }
+    goBackToUpload();
+  };
+  const backActionRef = useRef(handleBackAction);
+  backActionRef.current = handleBackAction;
+
   useEffect(() => {
     const handler = (e: MessageEvent) => {
       if (e.data?.type !== 'transporter_iframe_consume_back') return;
-      if (showZonePicker) { setShowZonePicker(false); return; }
-      if (showZoneUploadPanel) { setShowZoneUploadPanel(false); return; }
-      if (step > 0) { goBack(); return; }
-      if (isReturningTransporter && !showUploadStep) { openUploadScreen(); return; }
-      if (isReturningTransporter) {
-        // Nothing is saved to the account until Save on the last step: say so before leaving (the draft stays on this device).
-        if (hasUnsavedPricingDraft() && !window.confirm('Leave without saving? What you entered is kept on this device, but your rates are only saved to your account when you press Save on the last step.')) return;
-        navigate('/dashboard');
-        return;
-      }
-      goBackToUpload();
+      backActionRef.current();
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showZonePicker, showZoneUploadPanel, step, isReturningTransporter, showUploadStep]);
+  }, []);
+
+  // Browser Back used to leave this page for the sign-up route, which bounces a logged-in user to the dashboard in the middle of
+  // setup. A guard history entry makes Back step through this page instead; each Back re-arms the guard.
+  useEffect(() => {
+    window.history.pushState({ setupGuard: true }, '');
+    const onPop = () => {
+      window.history.pushState({ setupGuard: true }, '');
+      backActionRef.current();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // ── Side panel ────────────────────────────────────────────────────────────
   // Any step can be opened from here in any order; handleSubmit re-checks
@@ -1376,9 +1396,11 @@ export default function AddPrice() {
     { key: 'kyc', label: 'KYC documents', status: 'todo', hint: 'Next, after you save' },
   ];
   const withPanel = (content: React.ReactNode) => (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_240px] lg:items-start lg:gap-4">
+    <div className="lg:pr-[17rem]">
       <div className="min-w-0">{content}</div>
-      <SetupProgressPanel steps={setupSteps} className="hidden lg:block" />
+      <div className="hidden lg:block fixed right-0 top-0 bottom-0 z-10 w-64 overflow-y-auto border-l border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438]">
+        <SetupProgressPanel steps={setupSteps} className="!rounded-none !border-0 !shadow-none" />
+      </div>
     </div>
   );
 
@@ -1470,14 +1492,9 @@ export default function AddPrice() {
             <td colSpan={2} className="px-2 py-1.5 border-r border-slate-200 text-[13px] text-slate-700">
               {oda.enabled ? odaSummary(oda) || 'Set' : 'Not charged'}
               {oda.type === 'matrix' && oda.enabled && oda.matrix.length > 0 && <span className="ml-1 text-slate-500">(weight / distance slabs)</span>}
-              {oda.custom && <span className="ml-1 text-slate-500">(from your document)</span>}
+              {oda.custom && <span className="ml-1 text-slate-500">(custom)</span>}
             </td>
-            <td className="p-1"><OdaPicker state={oda} onChange={setOdaState} /></td>
-          </tr>
-          <tr>
-            <td colSpan={4} className="px-3 pb-2 pt-0.5">
-              <ChargeSentenceInput example="₹8 per kg, minimum ₹800" onApply={applyOda} />
-            </td>
+            <td className="p-1"><OdaPicker state={oda} onChange={setOdaState} onSentence={applyOda} /></td>
           </tr>
         </React.Fragment>
       );
@@ -1493,22 +1510,28 @@ export default function AddPrice() {
           : { combine: 'max', fixed: p.minimum, variable: p.pct, basis: p.basis || 'invoice' };
         setPriceRate(prev => ({ ...prev, [key]: next }));
         setUnit(key as string, p.kind === 'per_kg' ? 'PER KG' : p.kind === 'pct' ? '% ON BASE' : 'FLAT');
+        setEditingCharge(prev => ({ ...prev, [key as string]: false }));
       };
+      const editing = !!editingCharge[key as string];
       return (
         <React.Fragment key={key as string}>
           <tr>
             <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3'}`}>{label}</td>
             <td colSpan={3} className="p-1.5 text-[14px] text-slate-700">
-              {readText} <span className="text-slate-500">(from your document)</span>{' '}
-              <button type="button" className="text-indigo-600 underline text-[13px]" onClick={() => setPriceRate(prev => ({ ...prev, [key]: { variable: 0, fixed: 0 } }))}>Change</button>
-              <span className="ml-1 text-[12px] text-slate-400">(you can Undo)</span>
+              {readText}{' '}
+              <button type="button" className="text-indigo-600 underline text-[13px]" onClick={() => setEditingCharge(prev => ({ ...prev, [key as string]: !editing }))}>{editing ? 'Cancel' : 'Change'}</button>
             </td>
           </tr>
-          <tr><td colSpan={4} className="px-3 pb-2"><ChargeSentenceInput example="Minimum ₹75 or 0.2% of invoice value, whichever is higher" onApply={applyTyped} /></td></tr>
+          {editing && (
+            <tr><td colSpan={4} className="px-3 pb-2">
+              <ChargeSentenceInput example="Minimum ₹75 or 0.2% of invoice value, whichever is higher" onApply={applyTyped} />
+              <button type="button" className="mt-1 text-[12px] text-slate-500 underline" onClick={() => { setPriceRate(prev => ({ ...prev, [key]: { variable: 0, fixed: 0 } })); setEditingCharge(prev => ({ ...prev, [key as string]: false })); }}>Enter amounts in the table instead</button>
+            </td></tr>
+          )}
         </React.Fragment>
       );
     }
-    const sentenceRow = key === 'rovCharges' ? (
+    const sentenceRow = key === 'rovCharges' && editingCharge['rovCharges'] ? (
       <tr key="rovCharges-words">
         <td colSpan={4} className="px-3 pb-2 pt-0.5">
           <ChargeSentenceInput example="Minimum ₹75 or 0.2% of invoice value, whichever is higher" onApply={(p) => {
@@ -1531,6 +1554,7 @@ export default function AddPrice() {
         <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3 flex items-center gap-1.5'}`}>
           {opts?.icon}{label}
           {isMandatory && <span className={isMissing ? 'text-red-600 font-bold' : 'text-red-500'} title="Required">*</span>}
+          {key === 'rovCharges' && <button type="button" className="ml-1 text-[11px] font-normal text-indigo-600 hover:underline" onClick={() => setEditingCharge(prev => ({ ...prev, rovCharges: !prev.rovCharges }))}>{editingCharge['rovCharges'] ? 'Hide' : 'Type in words'}</button>}
         </td>
         <td className="px-1.5 py-1 border-r border-slate-200">
           {isVariable ? inactiveCell : (
@@ -1566,6 +1590,16 @@ export default function AddPrice() {
   // fall back to manual entry only if they have none, and if extraction came
   // back partial, name exactly what's still missing rather than silently
   // dumping them into the full table.
+  // Until the session check answers we do not know whether this is the upload screen or the manual table, and
+  // guessing showed the charges table for ~2 s before the upload screen replaced it. Neutral loader instead.
+  if (!returningCheckDone) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-[#08141f] flex items-center justify-center">
+        <Loader2 className="animate-spin text-slate-400" size={22} />
+      </div>
+    );
+  }
+
   if (showUploadStep) {
     /* pb-24 below clears IframeNav's fixed bottom bar (measured ~65px live) —
        this div IS the page's own min-h-screen root, so padding added here

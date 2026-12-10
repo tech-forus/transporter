@@ -59,6 +59,8 @@ interface AddressLocationPickerProps {
   // Where to open the map when nothing is pinned yet (e.g. "110020, Delhi, India"). Only moves the view and biases
   // search; it never sets a location for the user.
   areaHint?: string;
+  // Address already on file (e.g. from GST), shown while nothing is pinned so the user can search it.
+  referenceAddress?: string;
 }
 
 const DEFAULT_CENTER = { lat: 28.6139, lng: 77.209 }; // New Delhi — generic India fallback
@@ -90,6 +92,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
   onResolvedRegion,
   autoRequestLocation = true,
   areaHint,
+  referenceAddress,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -586,7 +589,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
         Use my current location
       </button>
 
-      <div className="relative w-full h-56 md:h-64 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+      <div className="relative w-full h-48 md:h-[19rem] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
         <div ref={mapContainerRef} className="w-full h-full" />
         {!mapReady && !mapError && (
           <div className="absolute inset-0 flex items-center justify-center">
@@ -598,38 +601,45 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
             {mapError}
           </div>
         )}
+        {mapReady && !mapError && (
+          <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-500 shadow-sm">Drag the pin to adjust</span>
+        )}
         {isResolving && (
           <div className="absolute top-2 right-2 bg-white rounded-full shadow px-2 py-1 text-[11px] text-slate-500 flex items-center gap-1.5">
             <Loader2 size={12} className="animate-spin" /> Resolving…
           </div>
         )}
       </div>
-      <p className="text-[11px] text-slate-400">Tap or drag the pin to fine-tune the exact location.</p>
       </div>
 
       <div className="min-w-0">
       {!hasLocation && (
-        <p className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-400">Search your address or drop the pin: the address fields appear here.</p>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+          {referenceAddress?.trim() && (
+            <>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Address on file</p>
+              <p className="mb-1.5 text-[13px] leading-snug text-slate-800">{referenceAddress.trim()}</p>
+            </>
+          )}
+          <p className="text-xs text-slate-500">Search it or drop the pin on the map to continue.</p>
+        </div>
       )}
       {hasLocation && (
-        <div className="space-y-2 pt-1 border-t border-slate-100 md:border-t-0 md:pt-0">
+        <div className="space-y-2.5 pt-1 border-t border-slate-100 md:border-t-0 md:pt-0">
           {value.formattedAddress && (
             <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Pin is on this location</p>
-              <p className="mt-0.5 text-[13px] font-medium leading-snug text-slate-800">{value.formattedAddress}</p>
-              <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">Your address will be saved as</p>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Your address will be saved as</p>
               <p className="mt-0.5 break-words text-[13px] leading-snug text-slate-800" data-testid="address-preview">
                 {[value.flatNumber, value.buildingName, value.landmark && `Near ${value.landmark}`, value.formattedAddress]
                   .map((x) => (typeof x === 'string' ? x.trim() : ''))
                   .filter(Boolean)
                   .join(', ')}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500">Add your flat / unit number below. It is added at the start of the address.</p>
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1">
                 Flat / House No.{!IS_WEB && <span className="text-red-500"> *</span>}
               </label>
               <input
@@ -643,7 +653,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1">
                 Building / Apartment Name
               </label>
               <input
@@ -657,7 +667,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1">
                 Area / Locality
               </label>
               <input
@@ -669,7 +679,7 @@ const AddressLocationPicker: React.FC<AddressLocationPickerProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 mb-1.5">
+              <label className="block text-[12px] font-medium text-slate-600 mb-1">
                 Landmark
               </label>
               <input
