@@ -85,55 +85,69 @@ export async function runUtsfExtraction(
   }
   onLog('[AI] Reading your documents...');
 
-  const streamRes = await fetch(`${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/stream`, { credentials: 'include' });
-  if (!streamRes.ok || !streamRes.body) throw new Error('Could not connect to the document processor.');
-
-  const reader = streamRes.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let downloadToken: string | null = null;
-
-  const TIMEOUT_MS = 8 * 60 * 1000;
-  let timedOut = false;
-  const timeoutId = setTimeout(() => { timedOut = true; reader.cancel(); }, TIMEOUT_MS);
-
+  // The server finishes reading in seconds, but a flaky connection can cut the reply before it reaches the browser
+  // ("network error"). The files are already uploaded, so ask again instead of making the user start over.
+  for (let attempt = 0; ; attempt++) {
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        try {
-          const data = JSON.parse(line.slice(6));
-          if (typeof data === 'string') {
+    const streamRes = await fetch(`${API_BASE_URL}/api/utsf-generator/transporter/${safeName}/stream`, { credentials: 'include' });
+    if (!streamRes.ok || !streamRes.body) throw new Error('Could not connect to the document processor.');
+
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let downloadToken: string | null = null;
+
+    let stillRunning = false; // an earlier, cut-off attempt is still being read on the server
+    const TIMEOUT_MS = 8 * 60 * 1000;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => { timedOut = true; reader.cancel(); }, TIMEOUT_MS);
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          try {
+            const data = JSON.parse(line.slice(6));
+            if (typeof data === 'string') {
+              if (data.startsWith('[WARN] Already generating')) stillRunning = true;
             onLog(`> ${data}`);
-          } else if (data.__done__) {
-            if (data.exitCode === 0) {
-              downloadToken = data.downloadToken || null;
-              onLog('[DONE] Processing complete.');
-            } else {
+            } else if (data.__done__) {
+              if (data.exitCode === 0) {
+                downloadToken = data.downloadToken || null;
+                onLog('[DONE] Processing complete.');
+              } else {
+                if (stillRunning) { const w: any = new Error('Still reading'); w.retry = true; throw w; }
               throw new Error('The document processor hit an internal error.');
+              }
             }
+          } catch (e: any) {
+            if (!(e instanceof SyntaxError)) throw e;
           }
-        } catch (e: any) {
-          if (!(e instanceof SyntaxError)) throw e;
         }
       }
+    } finally {
+      clearTimeout(timeoutId);
     }
-  } finally {
-    clearTimeout(timeoutId);
+
+    if (timedOut) throw new Error('This is taking too long (over 8 minutes) — try again with fewer/smaller files.');
+    if (!downloadToken) throw new Error('Could not retrieve the extracted data.');
+
+    onLog('[INFO] Fetching extracted details...');
+    const outputRes = await axios.get(`${API_BASE_URL}/api/utsf-generator/output/file/${downloadToken}`, { withCredentials: true });
+    onLog('[OK] Done.');
+    return outputRes.data;
+  } catch (e: any) {
+    const dropped = e?.retry || e instanceof TypeError || (e?.isAxiosError && !e.response);
+    if (!dropped || attempt >= 6) throw e;
+    onLog('[INFO] Connection dropped — trying again...');
+    await new Promise(r => setTimeout(r, e?.retry ? 6000 : 1500));
   }
-
-  if (timedOut) throw new Error('This is taking too long (over 8 minutes) — try again with fewer/smaller files.');
-  if (!downloadToken) throw new Error('Could not retrieve the extracted data.');
-
-  onLog('[INFO] Fetching extracted details...');
-  const outputRes = await axios.get(`${API_BASE_URL}/api/utsf-generator/output/file/${downloadToken}`, { withCredentials: true });
-  onLog('[OK] Done.');
-  return outputRes.data;
+  }
 }
 
 export interface ParsedCharge { variable: number; fixed: number; }
