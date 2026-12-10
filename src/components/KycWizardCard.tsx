@@ -162,6 +162,8 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   const [steps, setSteps] = useState<StepDef[]>(DEFAULT_STEPS);
   const [baseSteps, setBaseSteps] = useState<StepDef[]>(DEFAULT_STEPS);
   const [loadingStatus, setLoadingStatus] = useState(true);
+  // A first-time submitter sees the checklist of papers before the first step.
+  const [started, setStarted] = useState(false);
   const [priorStatus, setPriorStatus] = useState<KycStatusResponse | null>(null);
   const [singleFiles, setSingleFiles] = useState<Record<SingleFileKey, File | null>>({
     aadhaar: null,
@@ -350,6 +352,30 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     return (
       <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 text-center text-gray-600">
         Loading...
+      </div>
+    );
+  }
+
+  if (!started && !partial) {
+    const required = steps.filter((s) => !s.optional);
+    const optional = steps.filter((s) => s.optional);
+    const row = (s: StepDef) => <li key={s.key} className="flex items-center gap-2 text-sm text-slate-700"><CheckCircle2 className="text-slate-300 flex-none" size={16} />{s.title.replace(/\s*\(optional\)$/i, '')}</li>;
+    return (
+      <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-4">
+        <h2 className="text-lg font-bold text-slate-800">Keep these ready</h2>
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">Required</p>
+          <ul className="space-y-1.5">{required.map(row)}</ul>
+        </div>
+        {optional.length > 0 && (
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">Optional</p>
+            <ul className="space-y-1.5">{optional.map(row)}</ul>
+          </div>
+        )}
+        <button type="button" onClick={() => setStarted(true)} className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors">
+          Start
+        </button>
       </div>
     );
   }

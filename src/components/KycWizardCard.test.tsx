@@ -27,6 +27,12 @@ describe('KycWizardCard — which steps are shown', () => {
   it('a brand-new sole proprietor gets 7 steps, with the business papers before the optional RC / DL', async () => {
     reply({}, { kycStatus: 'not_started', needs: { pan: false, coi: false } });
     render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('Keep these ready')).toBeTruthy();
+    expect(screen.getByText('Required')).toBeTruthy();
+    expect(screen.getByText('Optional')).toBeTruthy();
+    expect(screen.getByText('Cancelled Cheque')).toBeTruthy();
+    expect(screen.queryByText('PAN Card')).toBeNull();
+    fireEvent.click(screen.getByText('Start'));
     expect(await screen.findByText('Step 1 of 7')).toBeTruthy();
     expect(screen.getByText('Complete Your KYC')).toBeTruthy();
   });
@@ -34,6 +40,8 @@ describe('KycWizardCard — which steps are shown', () => {
   it('a private limited company is also asked for PAN and the certificate of incorporation (9 steps)', async () => {
     reply({}, { kycStatus: 'not_started', needs: { pan: true, coi: true } });
     render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('PAN Card')).toBeTruthy();
+    fireEvent.click(screen.getByText('Start'));
     expect(await screen.findByText('Step 1 of 9')).toBeTruthy();
   });
 
