@@ -1097,8 +1097,8 @@ export default function SignUpPage() {
 
     if (!data.companyName) {
       newErrors.companyName = "Company name is required";
-    } else if (data.companyName.length > 40) {
-      newErrors.companyName = "Company name cannot exceed 40 characters";
+    } else if (data.companyName.length > 60) {
+      newErrors.companyName = "Company name cannot exceed 60 characters";
     }
 
     if (data.networks.includes('other')) {
