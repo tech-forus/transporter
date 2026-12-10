@@ -46,6 +46,7 @@ import { tryParseExcelClientSide, resolveOriginPincode, readWorkbookRows } from 
 import PickupReachCard, { type PickupChoice } from "../components/PickupReachCard";
 import ReversePickupToggle from "../components/ReversePickupToggle";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
+import ReviewDecisionsModal from "../components/ReviewDecisionsModal";
 import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
 import { Upload, X, CheckCircle2, Undo2 } from "lucide-react";
@@ -423,6 +424,18 @@ export default function AddPrice() {
   const extractionReadRef = useRef<{ carrier: string; priceRate: PriceRate } | null>(null);
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>(() => {
     try { return JSON.parse(localStorage.getItem(REVIEW_STORAGE_KEY) || '[]'); } catch { return []; }
+  });
+  // The "things to check" pop-up: opens by itself the first time points appear, and again from the slim row.
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewAutoOpened = useRef(false);
+  useEffect(() => {
+    if (reviewItems.length && !reviewAutoOpened.current) { reviewAutoOpened.current = true; setReviewOpen(true); }
+    if (!reviewItems.length) setReviewOpen(false);
+  }, [reviewItems.length]);
+  const resolveReview = (item: ReviewItem) => setReviewItems(prev => {
+    const next = prev.filter(x => x !== item);
+    try { localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(next)); } catch { /* not shown */ }
+    return next;
   });
   // Optional Charges accordion — closed by default, opens on click.
   const [showOptional, setShowOptional] = useState(false);
@@ -1945,6 +1958,21 @@ export default function AddPrice() {
 
         <form id="addPriceForm" onSubmit={handleSubmit} className="space-y-2">
 
+          {reviewOpen && reviewItems.length > 0 && (
+            <ReviewDecisionsModal
+              items={reviewItems}
+              onResolve={resolveReview}
+              onClose={() => setReviewOpen(false)}
+              actions={{
+                rovBasis: (priceRate.rovCharges as any)?.basis,
+                minWeight: Number(priceRate.minWeight) || 0,
+                setRovBasis: (basis) => setPriceRate(prev => ({ ...prev, rovCharges: { ...(prev.rovCharges as any), basis } })),
+                setMinWeight: (kg) => setPriceRate(prev => ({ ...prev, minWeight: kg })),
+                openZones: () => { setReviewOpen(false); setShowZonePicker(true); },
+                openTable: () => setReviewOpen(false),
+              }}
+            />
+          )}
           {/* Step 1: Unified Price Configuration Table */}
           {step === 0 && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="max-w-6xl mx-auto">
@@ -1961,26 +1989,12 @@ export default function AddPrice() {
                 </button>
               </div>
               {reviewItems.length > 0 && (
-                <details className="group mx-3 my-2 rounded-lg border border-amber-200 bg-amber-50/60 text-[14px] text-amber-900">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold [&::-webkit-details-marker]:hidden">
-                    <AlertTriangle size={14} className="flex-shrink-0 text-amber-600" />
-                    <span>{reviewItems.length === 1 ? 'One thing to check' : `${reviewItems.length} things to check`}</span>
-                    <span className="ml-auto text-xs font-medium text-amber-700 group-open:hidden">Tap to see</span>
-                    <ChevronDown size={14} className="flex-shrink-0 text-amber-700 transition-transform group-open:rotate-180" />
-                  </summary>
-                  <ul className="space-y-2 px-3 pb-3">
-                    {reviewItems.map((r, i) => {
-                      const v = plainReview(r);
-                      return (
-                        <li key={i} className="rounded-md bg-white/70 px-3 py-2">
-                          <p className="font-semibold text-amber-950">{v.title}</p>
-                          <p className="text-[13px]">{v.text}</p>
-                          {v.quote ? <p className="mt-0.5 text-[12px] text-amber-700">Your document says: “{v.quote}”</p> : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </details>
+                <button type="button" onClick={() => setReviewOpen(true)}
+                  className="mx-3 my-2 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-left text-[14px] font-semibold text-amber-900 hover:bg-amber-50">
+                  <AlertTriangle size={14} className="flex-shrink-0 text-amber-600" />
+                  <span>{reviewItems.length === 1 ? 'One thing to check' : `${reviewItems.length} things to check`}</span>
+                  <span className="ml-auto text-xs font-medium text-amber-700">Review</span>
+                </button>
               )}
               <div className="relative">
                 <div className="overflow-x-auto">
