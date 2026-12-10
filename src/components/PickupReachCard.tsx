@@ -15,14 +15,15 @@ interface Props {
   /** Zones the carrier picks up from as standard (priceRate.originZones). Empty = all zones. */
   pickupZones: string[];
   onPickupZonesChange: (zones: string[]) => void;
-  pincodeCount: number;
-  odaCount: number;
 }
 
 // One question instead of re-asking for an address: "do you pick up from the pincode we already have?", then the standard
 // areas: zones picked up from (priceRate.originZones, which the calculator honours) and the zones delivered to.
-const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone, zones, pickupZones, onPickupZonesChange, pincodeCount, odaCount }) => {
+const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone, zones, pickupZones, onPickupZonesChange }) => {
   const [editing, setEditing] = useState(false);
+  // What is typed while editing. The saved pincode falls back to the address pincode when empty, so typing straight into it
+  // put the address pincode back after every backspace; only a full 6-digit pincode is handed up.
+  const [draft, setDraft] = useState('');
   const pin = value.pincode || addressPincode || '';
   const sameAsAddress = !!addressPincode && pin === addressPincode;
   const all = pickupZones.length === 0 || zones.every(z => pickupZones.includes(z));
@@ -35,7 +36,7 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
   };
 
   return (
-    <div className="mb-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#08141f]/50 p-4 space-y-4">
+    <div className="mb-3 rounded-xl border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#08141f]/50 px-4 py-3 space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <MapPin size={16} className="text-blue-600 shrink-0" />
         {editing || !pin ? (
@@ -46,17 +47,18 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
               inputMode="numeric"
               maxLength={6}
               autoFocus
-              value={value.pincode}
+              value={draft}
               onChange={e => {
-                setEditing(true); // keep the field open after the first digit (it was only open because the pincode was empty)
-                onChange({ ...value, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) });
+                const d = e.target.value.replace(/\D/g, '').slice(0, 6);
+                setDraft(d);
+                if (d.length === 6) onChange({ ...value, pincode: d });
               }}
               className="w-28 rounded-lg border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] px-3 py-1.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             />
             <button
               type="button"
-              disabled={value.pincode.length !== 6}
-              onClick={() => setEditing(false)}
+              disabled={draft.length !== 6}
+              onClick={() => { onChange({ ...value, pincode: draft }); setEditing(false); }}
               className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
             >
               Done
@@ -70,7 +72,7 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
               {sameAsAddress ? ', the pincode in your address.' : '.'}
               {zone && <span className="ml-1 text-slate-500 dark:text-[#8fb0cf]">Zone {zone}.</span>}
             </p>
-            <button type="button" onClick={() => setEditing(true)} className="text-xs font-bold text-blue-600 hover:text-blue-800">
+            <button type="button" onClick={() => { setDraft(pin); setEditing(true); }} className="text-xs font-bold text-blue-600 hover:text-blue-800">
               {sameAsAddress ? 'No, change it' : 'Change'}
             </button>
             {!sameAsAddress && addressPincode && (
@@ -89,7 +91,6 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
       {zones.length > 0 && (
         <div>
           <p className="text-sm font-semibold text-slate-700 dark:text-white">Where do you pick up from as standard?</p>
-          <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tap to switch a zone off. Shippers in a switched-off zone will not get your quote.</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {zones.map(z => {
               const on = all || pickupZones.includes(z);
@@ -106,11 +107,6 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
               );
             })}
           </div>
-          <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-white">Where do you deliver?</p>
-          <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">
-            All {zones.length} zone{zones.length === 1 ? '' : 's'} in your service list, {pincodeCount.toLocaleString()} pincodes
-            {odaCount > 0 ? `. ${odaCount.toLocaleString()} of them are ODA (out of delivery area) and charged extra.` : '.'}
-          </p>
         </div>
       )}
     </div>
