@@ -1557,8 +1557,8 @@ export default function SignUpPage() {
   const pendingSubmitOverridesRef = useRef<Parameters<typeof submitTransporterData>[0]>(undefined);
 
   const requireAddressThenSubmit = async (overrides?: Parameters<typeof submitTransporterData>[0]) => {
-    // Website: the GST address text is enough; if Google can't place it we go ahead without a pin (the pop-up stays for the app and for a missing address).
-    if (IS_WEB ? (formData.lat || (formData.address || '').trim().length >= 10) : (formData.lat && (formData.flatNumber || '').trim())) {
+    // The GST address text is enough; if Google can't place it we go ahead without a pin (the pop-up only stays for a missing address).
+    if (formData.lat || (formData.address || '').trim().length >= 10) {
       await submitTransporterData(overrides);
       return;
     }
@@ -1567,7 +1567,7 @@ export default function SignUpPage() {
   };
 
   const handleAddressGateConfirm = async () => {
-    if (!formData.lat || (!IS_WEB && !(formData.flatNumber || '').trim())) {
+    if (!formData.lat) {
       toast.error('Please confirm your office location first.');
       return;
     }
@@ -2330,7 +2330,7 @@ export default function SignUpPage() {
                 <button
                   type="button"
                   onClick={handleAddressGateConfirm}
-                  disabled={isLoading || !formData.lat || (!IS_WEB && !(formData.flatNumber || '').trim())}
+                  disabled={isLoading || !formData.lat}
                   className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg shadow-sm hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
                 >
                   {isLoading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
