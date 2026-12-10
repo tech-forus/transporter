@@ -1818,13 +1818,9 @@ export default function AddPrice() {
             <div className="hidden md:block h-4 w-px bg-slate-200 flex-shrink-0" />
             <div className="hidden md:flex lg:hidden flex-shrink-0">{renderStepper()}</div>
             {wasAiPrefilled && (
-              <div
-                className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg flex-shrink-0"
-                style={{ background: 'linear-gradient(135deg, #0f2027, #1a3a4a)', border: '1px solid #1e4060' }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-                <Sparkles size={11} className="text-blue-400 flex-shrink-0" />
-                <span className="text-[11px] font-bold text-white whitespace-nowrap">AI Pre-filled</span>
+              <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-100 text-slate-600 flex-shrink-0">
+                <Sparkles size={12} className="text-blue-600 flex-shrink-0" />
+                <span className="text-xs font-medium whitespace-nowrap">AI pre-filled</span>
               </div>
             )}
           </div>
@@ -1909,24 +1905,10 @@ export default function AddPrice() {
             this stacked version only appears below that, where the header row
             wraps and there's no room for the inline badge. */}
         {wasAiPrefilled && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="lg:hidden rounded-lg overflow-hidden mx-auto max-w-fit"
-            style={{ background: 'linear-gradient(135deg, #0f2027, #1a3a4a)', border: '1px solid #1e4060' }}
-          >
-            <div className="flex items-center gap-2 px-3 py-1.5 flex-wrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-              <Sparkles size={12} className="text-blue-400 flex-shrink-0" />
-              <span className="text-xs font-bold text-white">Charges Pre-filled by AI Extraction</span>
-              <span
-                className="text-[10px] px-1.5 py-0.5 rounded-full font-mono font-semibold"
-                style={{ background: 'rgba(52,211,153,0.15)', color: '#34d399', border: '1px solid rgba(52,211,153,0.3)' }}
-              >
-                Review & edit all values before submitting
-              </span>
-            </div>
-          </motion.div>
+          <div className="lg:hidden mx-auto max-w-fit flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-600">
+            <Sparkles size={12} className="text-blue-600 flex-shrink-0" />
+            <span className="text-xs font-medium">AI pre-filled. Check the values before you submit.</span>
+          </div>
         )}
 
         {/* How to fill the rates: two equal choices, always visible (the separate upload screen is skipped whenever a
@@ -1981,10 +1963,14 @@ export default function AddPrice() {
                 </button>
               </div>
               {reviewItems.length > 0 && (
-                <div className="m-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[14px] text-amber-900">
-                  <p className="font-semibold">{reviewItems.length === 1 ? 'One thing to check' : `${reviewItems.length} things to check`} before you continue</p>
-                  <p className="mt-0.5 text-[13px] text-amber-800">We read your rate card. A few points were not clear, so please look at them in the table below.</p>
-                  <ul className="mt-2 space-y-2">
+                <details className="group mx-3 my-2 rounded-lg border border-amber-200 bg-amber-50/60 text-[14px] text-amber-900">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold [&::-webkit-details-marker]:hidden">
+                    <AlertTriangle size={14} className="flex-shrink-0 text-amber-600" />
+                    <span>{reviewItems.length === 1 ? 'One thing to check' : `${reviewItems.length} things to check`}</span>
+                    <span className="ml-auto text-xs font-medium text-amber-700 group-open:hidden">Tap to see</span>
+                    <ChevronDown size={14} className="flex-shrink-0 text-amber-700 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <ul className="space-y-2 px-3 pb-3">
                     {reviewItems.map((r, i) => {
                       const v = plainReview(r);
                       return (
@@ -1996,7 +1982,7 @@ export default function AddPrice() {
                       );
                     })}
                   </ul>
-                </div>
+                </details>
               )}
               <div className="relative">
                 <div className="overflow-x-auto">
