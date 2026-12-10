@@ -24,11 +24,23 @@ beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ d
 afterEach(() => cleanup());
 
 describe('KycWizardCard — which steps are shown', () => {
-  it('a brand-new account still goes through all 5 steps', async () => {
-    reply({}, { kycStatus: 'not_started' });
+  it('a brand-new sole proprietor gets 7 steps, with the business papers before the optional RC / DL', async () => {
+    reply({}, { kycStatus: 'not_started', needs: { pan: false, coi: false } });
     render(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByText('Step 1 of 5')).toBeTruthy();
+    expect(await screen.findByText('Step 1 of 7')).toBeTruthy();
     expect(screen.getByText('Complete Your KYC')).toBeTruthy();
+  });
+
+  it('a private limited company is also asked for PAN and the certificate of incorporation (9 steps)', async () => {
+    reply({}, { kycStatus: 'not_started', needs: { pan: true, coi: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('Step 1 of 9')).toBeTruthy();
+  });
+
+  it('an account that was already submitted is not asked for the new business papers again', async () => {
+    reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') }, { needs: { pan: true, coi: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('Step 1 of 1')).toBeTruthy();
   });
 
   it('only the rejected document is asked for again, as a single step', async () => {

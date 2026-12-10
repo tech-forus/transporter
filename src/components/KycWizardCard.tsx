@@ -60,7 +60,13 @@ interface KycStatusResponse {
   driver?: { name: string; phone: string } | null;
   // An aggregator organisation: vehicle RC and driver DL are optional for it.
   aggregator?: boolean;
+  // Business papers the company name calls for (PAN for private limited, COI for any company).
+  needs?: { pan: boolean; coi: boolean };
   documents: {
+    pan?: SingleDocStatus;
+    cancelledCheque?: SingleDocStatus;
+    coi?: SingleDocStatus;
+    premisesProof?: SingleDocStatus;
     aadhaar: SingleDocStatus;
     selfie: SingleDocStatus;
     businessPhotos: PhotoGroupStatus;
@@ -69,7 +75,8 @@ interface KycStatusResponse {
   };
 }
 
-type SingleFileKey = 'aadhaar' | 'selfie' | 'vehicleRc' | 'driverDl';
+type SingleFileKey = 'aadhaar' | 'pan' | 'selfie' | 'cancelledCheque' | 'coi' | 'premisesProof' | 'vehicleRc' | 'driverDl';
+const PAPER_KEYS: SingleFileKey[] = ['pan', 'cancelledCheque', 'coi', 'premisesProof'];
 
 interface StepDef {
   optional?: boolean;
@@ -80,11 +87,18 @@ interface StepDef {
 
 const STEPS: StepDef[] = [
   { key: 'aadhaar', title: 'Aadhaar Card', description: "Upload the company representative's Aadhaar card." },
+  { key: 'pan', title: 'PAN Card', description: 'Upload the PAN card of the company. Needed for a private limited company, along with the Aadhaar.' },
   { key: 'selfie', title: 'Live Selfie', description: 'Take a selfie now. We match it to your Aadhaar. Gallery photos are not accepted.' },
   { key: 'businessPhotos', title: 'Business Location Photos', description: `Add at least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse, from different angles.` },
+  { key: 'cancelledCheque', title: 'Cancelled Cheque', description: 'A cancelled cheque of your business bank account, with the account holder name printed on it.' },
+  { key: 'coi', title: 'Certificate of Incorporation', description: 'The COI issued by the Registrar of Companies.' },
+  { key: 'premisesProof', title: 'Rent Agreement or Ownership Proof', description: 'Rent agreement for your office or warehouse, or its ownership certificate or property tax receipt.' },
   { key: 'vehicleRc', title: 'Vehicle RC', description: 'RC of one vehicle. You can add more later from your profile.' },
   { key: 'driverDl', title: 'Driver DL', description: "One driver's licence. You can add more later from your profile." },
 ];
+
+// Until the status loads: PAN and COI depend on the company name, so they are not in the default list.
+const DEFAULT_STEPS = STEPS.filter((s) => s.key !== 'pan' && s.key !== 'coi');
 
 // An aggregator sells through couriers: it gives ID, selfie and premises photos; the vehicle and driver papers are optional
 // (the courier can also add them on each booking).
@@ -145,13 +159,17 @@ interface KycWizardCardProps {
 export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   const [stepIndex, setStepIndex] = useState(0);
   // Only the documents that need attention (missing or rejected). A brand-new account needs all five.
-  const [steps, setSteps] = useState<StepDef[]>(STEPS);
-  const [baseSteps, setBaseSteps] = useState<StepDef[]>(STEPS);
+  const [steps, setSteps] = useState<StepDef[]>(DEFAULT_STEPS);
+  const [baseSteps, setBaseSteps] = useState<StepDef[]>(DEFAULT_STEPS);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [priorStatus, setPriorStatus] = useState<KycStatusResponse | null>(null);
   const [singleFiles, setSingleFiles] = useState<Record<SingleFileKey, File | null>>({
     aadhaar: null,
+    pan: null,
     selfie: null,
+    cancelledCheque: null,
+    coi: null,
+    premisesProof: null,
     vehicleRc: null,
     driverDl: null,
   });
@@ -169,14 +187,17 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       .get<{ success: boolean } & KycStatusResponse>(`${API_BASE_URL}/api/transporter/kyc/status`)
       .then(({ data }) => {
         setPriorStatus(data);
-        const base = STEPS.map(data.aggregator ? forAggregator : forBusiness);
+        const base = STEPS
+          .filter((s) => (s.key === 'pan' ? !!data.needs?.pan : s.key === 'coi' ? !!data.needs?.coi : true))
+          .map(data.aggregator ? forAggregator : forBusiness);
         setBaseSteps(base);
         const needed = base.filter((s) => {
           const doc = data.documents?.[s.key];
           if (doc?.status === 'rejected') return true;
           // Optional papers are asked for only while nothing at all was submitted yet.
           const submittedBefore = Object.values(data.documents || {}).some((d: any) => d && d.status);
-          return !doc && !(s.optional && submittedBefore);
+          // Optional papers, and the business papers added later, are asked only on a first submission.
+          return !doc && !((s.optional || PAPER_KEYS.includes(s.key as SingleFileKey)) && submittedBefore);
         });
         if (needed.length > 0) setSteps(needed);
         setStepIndex(0);
@@ -294,6 +315,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       // literal string "null" and the backend would treat it as an upload.
       if (singleFiles.aadhaar) formData.append('aadhaar', singleFiles.aadhaar);
       if (singleFiles.selfie) formData.append('selfie', singleFiles.selfie);
+      PAPER_KEYS.forEach((k) => { const f = singleFiles[k]; if (f) formData.append(k, f); });
       businessPhotos.forEach((file) => formData.append('businessPhotos', file));
       if (singleFiles.vehicleRc) formData.append('vehicleRc', singleFiles.vehicleRc);
       if (singleFiles.driverDl) formData.append('driverDl', singleFiles.driverDl);
@@ -469,12 +491,12 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
             type="file"
             accept={ACCEPTED_ACCEPT_ATTR}
             className="hidden"
-            onChange={(e) => handleSingleFileChange(step.key as 'aadhaar' | 'vehicleRc' | 'driverDl', e.target.files)}
+            onChange={(e) => handleSingleFileChange(step.key as SingleFileKey, e.target.files)}
           />
-          {singleFiles[step.key as 'aadhaar' | 'vehicleRc' | 'driverDl'] ? (
+          {singleFiles[step.key as SingleFileKey] ? (
             <>
               <CheckCircle2 className="text-green-600" size={28} />
-              <span className="text-sm font-medium text-slate-700">{singleFiles[step.key as 'aadhaar' | 'vehicleRc' | 'driverDl']?.name}</span>
+              <span className="text-sm font-medium text-slate-700">{singleFiles[step.key as SingleFileKey]?.name}</span>
               <span className="text-xs text-slate-400">Tap to replace</span>
             </>
           ) : (
