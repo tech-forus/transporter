@@ -1557,7 +1557,8 @@ export default function SignUpPage() {
   const pendingSubmitOverridesRef = useRef<Parameters<typeof submitTransporterData>[0]>(undefined);
 
   const requireAddressThenSubmit = async (overrides?: Parameters<typeof submitTransporterData>[0]) => {
-    if (formData.lat && (IS_WEB || (formData.flatNumber || '').trim())) { // Flat No. optional on the website only
+    // Website: the GST address text is enough; if Google can't place it we go ahead without a pin (the pop-up stays for the app and for a missing address).
+    if (IS_WEB ? (formData.lat || (formData.address || '').trim().length >= 10) : (formData.lat && (formData.flatNumber || '').trim())) {
       await submitTransporterData(overrides);
       return;
     }
