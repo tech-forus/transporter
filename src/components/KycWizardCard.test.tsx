@@ -58,14 +58,14 @@ describe('KycWizardCard — which steps are shown', () => {
     pick(png());
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Step 2 of 2')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Vehicle RC' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Vehicle RC (OPTIONAL)' })).toBeTruthy();
   });
 
   it('an optional paper (RC / DL) that was never uploaded is NOT asked for again; only the rejected one is', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: null, driverDl: doc('rejected', 'C') });
     render(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByRole('heading', { name: 'Driver DL' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Vehicle RC' })).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Driver DL (OPTIONAL)' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Vehicle RC (OPTIONAL)' })).toBeNull();
   });
 
   it('the heading says what is going on when only some documents are needed', async () => {
@@ -81,7 +81,7 @@ describe('KycWizardCard — no blank fields on a re-upload', () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') },
       { vehicle: { vehicleNumber: 'GJ11Z7777', vehicleType: 'Open Truck' } });
     render(<KycWizardCard onComplete={() => {}} />);
-    await screen.findByRole('heading', { name: 'Vehicle RC' });
+    await screen.findByRole('heading', { name: 'Vehicle RC (OPTIONAL)' });
     expect((screen.getByPlaceholderText(/GJ 11 Z 7777/i) as HTMLInputElement).value).toBe('GJ 11 Z 7777');
     expect((screen.getByPlaceholderText(/vehicle type/i) as HTMLInputElement).value).toBe('Open Truck');
   });
@@ -90,7 +90,7 @@ describe('KycWizardCard — no blank fields on a re-upload', () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('rejected', 'Blurry') },
       { driver: { name: 'Rahul', phone: '9354675979' } });
     render(<KycWizardCard onComplete={() => {}} />);
-    await screen.findByRole('heading', { name: 'Driver DL' });
+    await screen.findByRole('heading', { name: 'Driver DL (OPTIONAL)' });
     expect((screen.getByPlaceholderText(/driver name/i) as HTMLInputElement).value).toBe('Rahul');
     expect((screen.getByPlaceholderText(/driver phone/i) as HTMLInputElement).value).toBe('9354675979');
   });
@@ -115,7 +115,7 @@ describe('KycWizardCard — what is submitted', () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') },
       { vehicle: { vehicleNumber: 'GJ11Z7777', vehicleType: '' } });
     render(<KycWizardCard onComplete={() => {}} />);
-    await screen.findByRole('heading', { name: 'Vehicle RC' });
+    await screen.findByRole('heading', { name: 'Vehicle RC (OPTIONAL)' });
     pick(png());
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
@@ -133,5 +133,17 @@ describe('KycWizardCard — what is submitted', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect((post.mock.calls[0][1] as FormData).get('selfie')).toBeInstanceOf(File);
+  });
+});
+
+describe('KycWizardCard — optional steps', () => {
+  it('the vehicle step is marked (OPTIONAL) and its button says Skip until something is entered', async () => {
+    reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') });
+    render(<KycWizardCard onComplete={() => {}} />);
+    await screen.findByRole('heading', { name: 'Vehicle RC (OPTIONAL)' });
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/GJ 11 Z 7777/i), { target: { value: 'GJ11Z7777' } });
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
   });
 });
