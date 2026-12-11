@@ -12,6 +12,8 @@ import RatesSheetUpdate from '../components/RatesSheetUpdate';
 import LaneEndFields from '../components/LaneEndFields';
 import { useRateSetup } from '../hooks/useRateSetup';
 import ChargesEditor, { CHARGE_KEYS, missingRequiredCharges } from '../components/ChargesEditor';
+import PriceCutPanel from '../components/PriceCutPanel';
+import { scaleZones } from '../utils/scaleZones';
 import { bandProblem, newBand, withBandEnds, type Slab } from '../utils/weightSlabs';
 
 axios.defaults.withCredentials = true;
@@ -114,6 +116,9 @@ const RatesEditorPage: React.FC = () => {
   const [isPublic, setIsPublic] = useState(false);
   const [priceRate, setPriceRate] = useState<Rate>({});
   const [zoneRates, setZoneRates] = useState<Zones>({});
+  // "Rank higher" price cut: scales the zone rates (and every weight band) from the values they had when the slider was first moved.
+  const [cut, setCut] = useState(0);
+  const cutBase = useRef<{ zones: Zones; slabs: Slab[] | null } | null>(null);
   const [band, setBand] = useState(-1); // which weight band the zone table shows: -1 = the main (lightest) rates
   const [lanes, setLanes] = useState<Lane[]>([]);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -230,7 +235,7 @@ const RatesEditorPage: React.FC = () => {
 
   const discardDraft = () => {
     clearRatesDraft(draftKey); dirty.current = false; setUnpublished(false); setRestoredAt(null); setPendingService(null);
-    setPriceRate(server.current.priceRate); setZoneRates(server.current.zoneRates); setLanes(server.current.lanes);
+    cutBase.current = null; setCut(0); setPriceRate(server.current.priceRate); setZoneRates(server.current.zoneRates); setLanes(server.current.lanes);
   };
   // Done / back: with unpublished changes ask first (the draft is kept either way).
   const leave = (to: string) => (e: React.MouseEvent) => {
@@ -273,8 +278,17 @@ const RatesEditorPage: React.FC = () => {
     setPriceRate((p) => ({ ...p, [key]: value }));
   };
   const setSlabs = (next: Slab[]) => setRateKey('weightSlabs', withBandEnds(next)); // [] (not undefined) so removing the last band is saved too
+  const applyCut = (c: number) => {
+    if (!cutBase.current) cutBase.current = { zones: zoneRates, slabs: slabs.length ? slabs : null };
+    const b = cutBase.current;
+    dirty.current = true; setCut(c);
+    setZoneRates(scaleZones(b.zones, c));
+    if (b.slabs) setPriceRate((p) => ({ ...p, weightSlabs: b.slabs!.map((sl) => ({ ...sl, zoneRates: scaleZones(sl.zoneRates || {}, c) })) }));
+  };
+  const resetCut = () => { if (cutBase.current) applyCut(0); cutBase.current = null; setCut(0); };
   const setCell = (from: string, to: string, value: string) => {
     dirty.current = true;
+    cutBase.current = null; setCut(0); // a hand edit becomes the new starting point for the slider
     if (band >= 0 && slabs[band]) {
       setSlabs(slabs.map((s, i) => (i === band ? { ...s, zoneRates: { ...s.zoneRates, [from]: { ...(s.zoneRates[from] || {}), [to]: num(value) } } } : s)));
       return;
@@ -445,6 +459,8 @@ const RatesEditorPage: React.FC = () => {
               </section>
             )}
           </div>
+
+          {origins.length > 0 && !zonesFull && <div className="lg:col-span-2"><PriceCutPanel linkId={linkId} cut={cut} onCut={applyCut} onReset={resetCut} /></div>}
 
           <section className={zonesFull ? 'fixed inset-0 z-[100] overflow-auto bg-white' : `${card} overflow-hidden lg:col-span-2`}>
             <div className="flex items-start justify-between gap-3 px-5 pt-5">
