@@ -87,7 +87,7 @@ interface StepDef {
 
 const STEPS: StepDef[] = [
   { key: 'aadhaar', title: 'Aadhaar Card', description: "Upload the company representative's Aadhaar card." },
-  { key: 'pan', title: 'PAN Card', description: 'Upload the PAN card of the company. Needed for a private limited company, along with the Aadhaar.' },
+  { key: 'pan', title: 'PAN Card', description: 'Upload the PAN card of the company (or of the owner, for a proprietorship).' },
   { key: 'selfie', title: 'Live Selfie', description: 'Take a selfie now. We match it to your Aadhaar. Gallery photos are not accepted.' },
   { key: 'businessPhotos', title: 'Business Location Photos', description: `Add at least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse, from different angles.` },
   { key: 'cancelledCheque', title: 'Cancelled Cheque', description: 'A cancelled cheque of your business bank account, with the account holder name printed on it.' },

@@ -216,12 +216,6 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
     setValueAs: (v: any) => String(v ?? '').replace(/\D/g, '').slice(0, 10),
   });
 
-  const switchAccountType = (individual: boolean) => {
-    setValue('accountType', individual ? 'individual' : 'business');
-    gstLookup.reset();
-    setModalStep('details');
-  };
-
   // Gate on step 1's own required details (mirrors this file's onSubmit
   // completeness check for Business — companyName/address/state — done
   // early here too so a user can't reach step 2 with an incomplete step 1),
@@ -449,21 +443,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
           <form className="mt-6 space-y-4" onSubmit={handleSubmit(onSubmit)}>
           {modalStep === 'details' && (
             <>
-            {/* Individual accounts are not offered on the website; the app keeps the toggle. */}
-            <div className={`${IS_WEB ? 'hidden' : 'flex'} items-center justify-between`}>
-              <span className="text-[12px] font-medium text-slate-600">I am a</span>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                <button type="button" onClick={() => switchAccountType(false)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${!isIndividualValue ? 'bg-white text-amber-600 shadow-sm' : 'text-slate-500'}`}>
-                  Business
-                </button>
-                <button type="button" onClick={() => switchAccountType(true)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${isIndividualValue ? 'bg-white text-amber-600 shadow-sm' : 'text-slate-500'}`}>
-                  Individual
-                </button>
-              </div>
-            </div>
-
+            {/* Individual (no GST) accounts are not onboarded: every signup is a GST-backed business. */}
             {!isIndividualValue && (
               <OrgTypeAndNetworks
                 orgType={watch('orgType') || 'transporter'}
