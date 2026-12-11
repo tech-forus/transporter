@@ -5,6 +5,7 @@ import { buildSampleDemand, summarise } from '../lib/demandSample';
 
 import DemandMap from '../components/demand/DemandMap';
 import { useClaimKycBanner } from '../components/KycGate';
+import { usePublicStatus } from '../components/GoPublicCard';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/apiConfig';
 import { getPincodeCentroid } from '../lib/pincodeCentroid';
@@ -68,6 +69,8 @@ const Stat: React.FC<{ icon: React.ReactNode; value: string; label: string; help
 );
 
 const DashboardPage: React.FC = () => {
+  const { status: pubStatus } = usePublicStatus();
+  const kycLocked = !!pubStatus?.eligible && pubStatus.kycStatus !== 'verified' && pubStatus.kycStatus !== 'exempt';
   useClaimKycBanner(); // KYC lives on Bookings ("Finish setup"); the dashboard stays a clean pitch for going public
   const [pin, setPin] = useState('');
   // The pincode they pick up from: the one saved from the rates setup, else the office pincode (same rule as AddPrice, inlined
@@ -163,9 +166,16 @@ const DashboardPage: React.FC = () => {
               ))}
             </div>
           </div>
-          <Link to="/go-public" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
-            <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">within {fmtKm(radius)} km of {data.origin.city}</span></span> <ArrowRight size={18} />
-          </Link>
+          {kycLocked ? (
+            <Link to="/transporter-kyc" title="Finish KYC to go live"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-300 px-5 py-2.5 font-bold text-slate-600 transition hover:bg-slate-300/80 dark:bg-white/15 dark:text-slate-300">
+              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">Finish KYC to go live</span></span> <ArrowRight size={18} />
+            </Link>
+          ) : (
+            <Link to="/go-public" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
+              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">within {fmtKm(radius)} km of {data.origin.city}</span></span> <ArrowRight size={18} />
+            </Link>
+          )}
         </div>
       </section>
     </div>
