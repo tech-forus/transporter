@@ -77,9 +77,9 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
     setPubBusy(true);
     try {
       if (withdraw) { await cancelGoPublicRequest(); toast.success('Request withdrawn'); }
-      else { await requestGoPublic(); toast.success('Sent for admin approval'); }
+      else { await requestGoPublic(); toast.success("You're live! Shippers can now find your couriers."); }
       await refreshPub();
-    } catch (e: any) { toast.error(e?.response?.data?.message || 'Could not send the request.'); await refreshPub(); }
+    } catch (e: any) { toast.error(e?.response?.data?.message || 'Could not go live. Try again.'); await refreshPub(); }
     finally { setPubBusy(false); }
   };
   const toggle = (id: string, f: LineFocus = null) => { setTouched(true); setOpen(open === id && !f ? null : id); setFocus(f); };
@@ -91,6 +91,7 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
   const anyPrivate = lines.some((l) => l.listing === 'invited' && missingFor(l).length === 0);
   const v = pub?.visibility;
   const who = invitedBy || 'the shipper who invited you';
+  const kycLocked = !!pub && pub.kycStatus !== 'verified' && pub.kycStatus !== 'exempt';
 
   return (
     <div className="space-y-2">
@@ -101,14 +102,14 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
             ? <><span className="flex-1"><b>Public listing pending admin approval.</b> Until then only {who} sees your couriers.</span>
                 <button type="button" disabled={pubBusy} onClick={() => goPublic(true)} className={QUIET}>Withdraw request</button></>
             : <><span className="flex-1">
-                  <b>Only {who} sees your couriers.</b> After going public, other shippers see a courier when it is cheaper than their own vendors (or always, if they have none).
+                  <b>Only {who} sees your couriers.</b>{kycLocked && <> Finish KYC to go live.</>} After going public, other shippers see a courier when it is cheaper than their own vendors (or always, if they have none).
                   {v === 'rejected' && pub?.rejectionReason && <span className="block text-red-700">Last request not approved: {pub.rejectionReason}</span>}
                 </span>
-                <button type="button" disabled={pubBusy || confirmPublic} onClick={() => setConfirmPublic(true)} className={PRIMARY}>{v === 'rejected' ? 'Request again' : 'Request public listing'}</button></>}
+                <button type="button" disabled={pubBusy || confirmPublic || kycLocked} title={kycLocked ? 'Finish KYC to go live' : undefined} onClick={() => setConfirmPublic(true)} className={PRIMARY}>{'Go public'}</button></>}
           {/* Every shipper will see the current rates, so offer a last look at them before the request goes out. */}
           {confirmPublic && v !== 'pending_public' && (
             <div role="alertdialog" aria-label="Review rates before going public" className="basis-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1b2b] p-3">
-              <p className="font-bold text-slate-900 dark:text-white">Every shipper will see these rates. Review them first?</p>
+              <p className="font-bold text-slate-900 dark:text-white">Your customers only see your contract prices. Review them first?</p>
               <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
                 {lines.filter((l) => missingFor(l).length === 0).map((l) => (
                   <li key={l._id}>
@@ -117,7 +118,7 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
                 ))}
               </ul>
               <div className="mt-2 flex gap-2">
-                <button type="button" disabled={pubBusy} onClick={async () => { await goPublic(); setConfirmPublic(false); }} className={PRIMARY}>Rates are correct, send request</button>
+                <button type="button" disabled={pubBusy} onClick={async () => { await goPublic(); setConfirmPublic(false); }} className={PRIMARY}>Rates are correct, go public</button>
                 <button type="button" disabled={pubBusy} onClick={() => setConfirmPublic(false)} className="text-xs font-bold text-slate-600">Cancel</button>
               </div>
             </div>

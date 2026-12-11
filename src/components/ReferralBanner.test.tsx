@@ -27,9 +27,9 @@ describe('ReferralBanner checklist', () => {
     expect(screen.queryByText(/individual/i)).toBeNull();
   });
 
-  it('hides the rate card line for an aggregator', async () => {
+  it('hides the rate contract line for an aggregator', async () => {
     await renderOpen('?ref=ABC12345&type=aggregator');
-    expect(screen.queryByText(/rate card/i)).toBeNull();
+    expect(screen.queryByText(/rate contract/i)).toBeNull();
   });
 
   it('closes from the start button', async () => {

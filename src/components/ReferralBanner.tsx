@@ -14,7 +14,7 @@ const NOW_ITEMS = [
 const LATER_ITEMS = [
   'Aadhaar or PAN, and a live selfie (KYC)',
   '3 photos of your office or warehouse',
-  'Your rate card (PDF, Excel or photo): we read the charges from it',
+  'Your rate contract (PDF, Excel or photo): we read the charges from it',
 ];
 
 const ReferralBanner: React.FC = () => {
@@ -48,7 +48,9 @@ const ReferralBanner: React.FC = () => {
 
   // An aggregator (?type=aggregator) enters no rates: each courier line brings its own.
   const isAggregator = new URLSearchParams(window.location.search).get('type') === 'aggregator';
-  const laterItems = isAggregator ? LATER_ITEMS.filter((i) => !/rate card/i.test(i)) : LATER_ITEMS;
+  const laterItems = isAggregator
+    ? LATER_ITEMS.filter((i) => !/rate contract/i.test(i))
+    : LATER_ITEMS.map((i) => (/rate contract/i.test(i) ? i.replace('rate contract', `rate contract with ${inviter}`) : i));
 
   return (
     <>

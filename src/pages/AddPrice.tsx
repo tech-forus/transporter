@@ -1,3 +1,4 @@
+import { useInviterName, withShipper } from '../hooks/useInviterName';
 import React, { useState, useEffect, useRef, ChangeEvent, FormEvent } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
@@ -296,6 +297,8 @@ const InputField = ({ icon, ...props }: React.InputHTMLAttributes<HTMLInputEleme
 
 
 export default function AddPrice() {
+  const inviter = useInviterName();
+  const wShipper = withShipper(inviter);
   const navigate = useNavigate();
   const token = Cookies.get("authToken");
 
@@ -1373,7 +1376,7 @@ export default function AddPrice() {
   const setupSteps: SetupStep[] = [
     { key: 'company', label: 'Company details', status: 'done' },
     {
-      key: 'ratecard', label: 'Rate card',
+      key: 'ratecard', label: 'Rate contract',
       status: onUploadScreen ? 'current' : rateCardChosen ? 'done' : 'todo',
       hint: onUploadScreen ? 'Upload or enter manually' : rateCardChosen ? (wasAiPrefilled ? 'Read from your documents' : 'Entering manually') : undefined,
       onClick: isReturningTransporter ? openUploadScreen : undefined,
@@ -1614,7 +1617,7 @@ export default function AddPrice() {
           <div className="mx-auto max-w-xl bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200/60 dark:border-[#1d3f5c] p-5 sm:p-6">
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">Add your routes & rates</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-[#8fb0cf]">
-              Upload your rate card and pincode list together. PDF, Excel, CSV, Word or photos all work. We'll read them for you.
+              {`Upload your rate contract${wShipper} and your pincode list. PDF, Excel, CSV, Word or photos all work. We read them for you.`}
             </p>
 
             {(uploadStatus === 'idle' || uploadStatus === 'failed') && (
@@ -1914,7 +1917,7 @@ export default function AddPrice() {
         {isReturningTransporter && (
           <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="How do you want to add your rates?">
             {([
-              { key: 'ai', on: wasAiPrefilled && !manualPicked, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: 'Upload your rate card (PDF, Excel or photo). We read the charges and zones.', onClick: () => { setManualPicked(false); openUploadScreen(); } },
+              { key: 'ai', on: wasAiPrefilled && !manualPicked, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: `Upload your rate contract${wShipper} (PDF, Excel or photo). We read the charges and zones.`, onClick: () => { setManualPicked(false); openUploadScreen(); } },
               { key: 'manual', on: !wasAiPrefilled || manualPicked, icon: <FileText size={16} />, title: 'Enter manually', text: 'Type your charges and pick the areas you serve.', onClick: () => {
                 // Close any upload screen and take them to the charges table, so the click visibly does something.
                 setManualPicked(true); setShowZonePicker(false); setShowUploadStep(false); setUploadDismissed(true);
