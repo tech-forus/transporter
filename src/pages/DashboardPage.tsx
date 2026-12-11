@@ -1,13 +1,32 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowRight, MapPin, Users, PackageCheck, Truck, Sparkles } from 'lucide-react';
+import { ArrowRight, MapPin, Users, PackageCheck, PieChart } from 'lucide-react';
 import { buildSampleDemand, summarise } from '../lib/demandSample';
 
-// three.js is ~600 KB: load it only when this page opens.
-const DemandMap3D = lazy(() => import('../components/demand/DemandMap3D'));
+import DemandMap from '../components/demand/DemandMap';
+import { useClaimKycBanner } from '../components/KycGate';
+import axios from 'axios';
+import { API_BASE_URL } from '../config/apiConfig';
+import { getPincodeCentroid } from '../lib/pincodeCentroid';
+import { HOST, IS_VIEWPORT_FRAME } from '../config/host';
+import { useHostViewport } from '../lib/hostViewport';
 
-const MIN_KM = 50, MAX_KM = 1500;
+const MIN_KM = 1, MAX_KM = 100;
+
+/** Height of the map hero on large screens, so it fills the space between the header and the footer.
+ *  Standalone: the window under the 5rem header. On the website the iframe cannot see the host window, but it boots at the
+ *  host's visible height (the host sizes it to the window), so remember that once per session; 16px less clears the website header.
+ *  A fixed pixel value, never vh, so it cannot feed the iframe-resize loop that useReportIframeHeight guards against.
+ *  The app (null) keeps the bounded fallback. */
+function fullScreenHeight(): string | null {
+  if (HOST === 'standalone') return 'calc(100vh - 5rem)';
+  if (HOST !== 'web' || IS_VIEWPORT_FRAME) return null;
+  try {
+    let h = Number(sessionStorage.getItem('fc_web_base_vh'));
+    if (!(h > 0)) { h = window.innerHeight; sessionStorage.setItem('fc_web_base_vh', String(h)); }
+    return `${Math.max(440, h - 16)}px`;
+  } catch { return null; }
+}
 
 /** Eases a displayed number toward its target so changes read as motion, not a jump. */
 function useCountUp(target: number) {
@@ -33,97 +52,120 @@ const accentHex = () => {
   return /^#[0-9a-f]{6}$/i.test(v) ? v : '#7c3aed';
 };
 
+const GLASS = 'border border-white/70 bg-white/85 shadow-xl shadow-slate-900/10 backdrop-blur-xl dark:border-white/10 dark:bg-[#0d2438]/85';
+
 const Stat: React.FC<{ icon: React.ReactNode; value: string; label: string; help: string }> = ({ icon, value, label, help }) => (
-  <div className="rounded-2xl border border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] p-4">
-    <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">{icon}<span className="text-xs font-bold uppercase tracking-wider">{label}</span></div>
-    <p className="mt-2 text-3xl font-black tabular-nums text-slate-900 dark:text-white">{value}</p>
-    <p className="text-xs text-slate-500 dark:text-slate-400">{help}</p>
+  <div className="rounded-xl bg-slate-50/90 p-3 dark:bg-white/5">
+    <div className="flex items-start justify-between gap-1">
+      <p className="text-2xl font-black leading-none tabular-nums text-slate-900 dark:text-white">{value}</p>
+      <span className="grid h-6 w-6 place-items-center rounded-full bg-[color:var(--a100,#ede9fe)] text-[color:var(--a600,#7c3aed)] dark:bg-white/10">{icon}</span>
+    </div>
+    <p className="mt-2 text-[13px] font-semibold leading-tight text-slate-800 dark:text-slate-100">{label}</p>
+    <p className="text-xs leading-tight text-slate-500 dark:text-slate-400">{help}</p>
   </div>
 );
 
 const DashboardPage: React.FC = () => {
-  const data = useMemo(buildSampleDemand, []);
+  useClaimKycBanner(); // KYC lives on Bookings ("Finish setup"); the dashboard stays a clean pitch for going public
+  const [pin, setPin] = useState('');
+  // The pincode they pick up from: the one saved from the rates setup, else the office pincode (same rule as AddPrice, inlined
+  // so the dashboard does not pull the Excel parser into its bundle). The login token often has no pincode, so ask the profile.
+  useEffect(() => {
+    let live = true;
+    axios.get(`${API_BASE_URL}/api/transporter/auth/me`, { withCredentials: true }).then(({ data }) => {
+      const t = data?.transporter;
+      if (!t || !live) return;
+      const company = t.pincode ? String(t.pincode).replace(/\D/g, '') : '';
+      const office = String(t.employeeAddress || '').match(/\b\d{6}\b/)?.[0] ?? '';
+      const own = [String(t.pickupPincode || ''), office && office !== company ? office : company || office].find(x => /^\d{6}$/.test(x));
+      if (own) setPin(own);
+    }).catch(() => { /* stays on the demo origin */ });
+    return () => { live = false; };
+  }, []);
+  const [origin, setOrigin] = useState<{ lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setOrigin(null);
+    if (pin) getPincodeCentroid(pin).then(o => { if (live) setOrigin(o); });
+    return () => { live = false; };
+  }, [pin]);
+  const base = useMemo(buildSampleDemand, []);
+  // The account's own pincode is the pickup point; Pune is only the demo fallback when there is none (or it is unknown).
+  const data = useMemo(() => (origin ? { ...base, origin: { ...origin, city: pin } } : base), [base, origin, pin]);
   const accent = useMemo(accentHex, []);
-  const [radius, setRadius] = useState(350);
+  const [radius, setRadius] = useState(50);
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const on = () => setWide(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   const reach = useMemo(() => summarise(data, radius), [data, radius]);
   const totalShippers = useMemo(() => data.cells.reduce((s, c) => s + c.shippers, 0), [data]);
   const inReach = useCountUp(reach.shippers);
   const weekly = useCountUp(reach.weekly);
-  const total = useCountUp(totalShippers);
+  const share = totalShippers ? Math.round((reach.shippers / totalShippers) * 100) : 0;
+  const hostH = useHostViewport(); // the website tells us the exact height left under the header (follows resizes)
+  const heroFallback = useMemo(fullScreenHeight, []);
+  const heroH = hostH && HOST === 'web' ? `${Math.max(420, hostH)}px` : heroFallback;
   const pct = ((radius - MIN_KM) / (MAX_KM - MIN_KM)) * 100;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Dashboard</h1>
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">Sample data</span>
-        </div>
-        <Link to="/bookings" className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline dark:text-blue-400">Go to Bookings <ArrowRight size={14} /></Link>
-      </div>
-
-      {/* Hero: the map is always dark (like a control room); the accent colour comes from the site theme. */}
-      <section className="relative isolate overflow-hidden rounded-3xl bg-[#0a0618] ring-1 ring-white/10">
-        <Suspense fallback={<div className="h-[560px] animate-pulse" />}>
-          <DemandMap3D data={data} radiusKm={radius} accent={accent} className="h-[420px] sm:h-[560px] lg:h-[620px]" />
-        </Suspense>
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(10,6,24,0.85),transparent_55%),linear-gradient(to_top,rgba(10,6,24,0.9),transparent_35%)]" />
-
-        <div className="pointer-events-none absolute left-4 top-4 max-w-md sm:left-8 sm:top-8">
-          <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white/80 backdrop-blur"><Sparkles size={12} /> Live shipper demand</p>
-          <p className="mt-3 text-5xl font-black leading-none tabular-nums text-white sm:text-6xl">{total.toLocaleString()}<span className="text-amber-300">+</span></p>
-          <p className="mt-2 text-lg font-semibold text-white/90">shippers are waiting for a transporter like you.</p>
-          <p className="mt-1 text-sm text-white/60">Right now only your inviting shipper sees you.</p>
+    <div className={HOST === 'standalone' ? 'relative left-1/2 -my-8 w-screen -translate-x-1/2' : ''}>
+      {/* The map is the hero. Panel and controls float on it, so the numbers, the radius and the CTA are all in the first screen. */}
+      <section className="relative isolate overflow-hidden lg:h-[var(--hero-h)]" style={{ ['--hero-h' as string]: heroH ?? 'clamp(440px, calc(100vh - 330px), 720px)' }}>
+        <div className="relative z-0 h-72 lg:absolute lg:inset-0 lg:h-auto">
+          <DemandMap data={data} radiusKm={radius} accent={accent} padLeft={wide ? 420 : 16} padBottom={wide ? 100 : 16} className="h-full w-full" />
         </div>
 
-        <div className="pointer-events-auto absolute right-4 top-4 hidden w-72 rounded-2xl bg-white/[0.07] p-4 text-white ring-1 ring-white/15 backdrop-blur-md md:block sm:right-8 sm:top-8">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-white/60">Customers in reach</p>
-          <ul className="mt-2 space-y-1.5">
-            <AnimatePresence initial={false}>
-              {reach.cities.slice(0, 5).map(c => (
-                <motion.li key={c.city} layout initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-1.5"><MapPin size={12} className="text-amber-300" />{c.city}</span>
-                  <span className="font-bold tabular-nums">{c.shippers}</span>
-                </motion.li>
+        <div className={`relative z-10 m-3 rounded-2xl p-4 lg:absolute lg:left-4 lg:top-4 lg:m-0 lg:w-[390px] ${GLASS}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Example data</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Real counts once you are public</span>
+          </div>
+          <h2 className="mt-2 text-xl font-extrabold leading-tight text-slate-900 dark:text-white">Shippers within reach of {data.origin.city}</h2>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <Stat icon={<Users size={13} />} value={inReach.toLocaleString()} label="Shippers" help={`within ${radius.toLocaleString()} km`} />
+            <Stat icon={<PackageCheck size={13} />} value={weekly.toLocaleString()} label="Shipments" help="booked a week" />
+            <Stat icon={<PieChart size={13} />} value={`${share}%`} label="Of demand" help="you can serve" />
+          </div>
+          {reach.cities.length > 1 ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {reach.cities.slice(0, 4).map(c => (
+                <span key={c.city} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-white/10 dark:text-slate-200"><MapPin size={11} />{c.city} · {c.shippers}</span>
               ))}
-            </AnimatePresence>
-            {reach.cities.length === 0 && <li className="text-sm text-white/60">Widen the radius to see shippers.</li>}
-          </ul>
-          {reach.cities.length > 5 && <p className="mt-2 text-xs text-white/50">+ {reach.cities.length - 5} more cities</p>}
+              {reach.cities.length > 4 && <span className="px-1 py-1 text-xs text-slate-500">+{reach.cities.length - 4} more</span>}
+            </div>
+          ) : reach.cities.length === 0 && <p className="mt-3 text-sm text-slate-500">Widen the radius to see shippers.</p>}
         </div>
 
-        <div className="absolute inset-x-4 bottom-4 sm:inset-x-8 sm:bottom-8">
-          <div className="grid items-end gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="rounded-2xl bg-white/[0.07] p-4 text-white ring-1 ring-white/15 backdrop-blur-md">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <label htmlFor="reach" className="text-sm font-bold">How far will you pick up from {data.origin.city}?</label>
-                <span className="text-2xl font-black tabular-nums">{radius.toLocaleString()} <span className="text-sm font-semibold text-white/60">km</span></span>
-              </div>
-              <input
-                id="reach" type="range" min={MIN_KM} max={MAX_KM} step={10} value={radius}
-                onChange={e => setRadius(Number(e.target.value))}
-                aria-valuetext={`${radius} kilometres`}
-                style={{ background: `linear-gradient(to right, ${accent} ${pct}%, rgba(255,255,255,0.18) ${pct}%)` }}
-                className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60 [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-lg"
-              />
-              <div className="mt-1 flex justify-between text-[11px] text-white/50"><span>{MIN_KM} km</span><span>Drag, then rotate the map</span><span>{MAX_KM.toLocaleString()} km</span></div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link to="/go-public" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-base font-black text-slate-900 shadow-xl shadow-black/30 transition hover:scale-[1.02] active:scale-[0.98]">
-                Request to go public <ArrowRight size={18} />
-              </Link>
+        {/* Dock: dark and nearly opaque so it reads clearly on any map colour; one row, so the map keeps the space. */}
+        <div className="relative z-10 m-3 mt-0 grid items-center gap-3 rounded-2xl border border-slate-200/80 bg-[#f4f5f7]/95 p-3.5 text-slate-900 shadow-xl shadow-slate-900/15 backdrop-blur-md dark:border-white/10 dark:bg-[#0d2438]/95 dark:text-white lg:absolute lg:bottom-4 lg:left-1/2 lg:m-0 lg:w-[min(980px,calc(100%-2rem))] lg:-translate-x-1/2 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-5">
+          <div className="flex items-baseline justify-between gap-3 lg:block lg:w-48">
+            <label htmlFor="reach" className="text-xs font-medium leading-tight text-slate-600 dark:text-slate-300">How far will you pick up from {data.origin.city}?</label>
+            <p className="text-2xl font-black leading-none tabular-nums lg:mt-1">{radius.toLocaleString()} <span className="text-sm font-semibold text-slate-500">km</span></p>
+          </div>
+          <div className="flex items-center gap-4">
+            <input
+              id="reach" type="range" min={MIN_KM} max={MAX_KM} step={1} value={radius}
+              onChange={e => setRadius(Number(e.target.value))}
+              aria-valuetext={`${radius} kilometres`}
+              style={{ background: `linear-gradient(to right, ${accent} ${pct}%, rgba(100,116,139,0.28) ${pct}%)` }}
+              className="h-1.5 w-full min-w-0 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-blue-500 [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[var(--a600,#7c3aed)] [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[var(--a600,#7c3aed)] [&::-webkit-slider-thumb]:shadow-lg"
+            />
+            <div className="flex flex-none gap-1.5 text-xs">
+              {[25, 50, 100].map(k => (
+                <button key={k} type="button" onClick={() => setRadius(k)}
+                  className={`rounded-full px-2.5 py-1 font-semibold transition ${radius === k ? 'bg-[var(--a600,#7c3aed)] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-white/10 dark:text-slate-200 dark:ring-0 dark:hover:bg-white/20'}`}>{k} km</button>
+              ))}
             </div>
           </div>
+          <Link to="/go-public" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
+            <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">within {radius.toLocaleString()} km of {data.origin.city}</span></span> <ArrowRight size={18} />
+          </Link>
         </div>
       </section>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat icon={<Users size={14} />} value={inReach.toLocaleString()} label="Shippers in reach" help={`within ${radius.toLocaleString()} km of ${data.origin.city}`} />
-        <Stat icon={<PackageCheck size={14} />} value={weekly.toLocaleString()} label="Shipments a week" help="booked by those shippers" />
-        <Stat icon={<MapPin size={14} />} value={String(reach.cities.length)} label="Cities covered" help="in your pickup radius" />
-        <Stat icon={<Truck size={14} />} value={`${totalShippers ? Math.round((reach.shippers / totalShippers) * 100) : 0}%`} label="Of all demand" help="you can serve today" />
-      </div>
-      <p className="text-center text-[11px] text-slate-400">Sample data for demonstration. Real shipper counts replace it once you are public.</p>
     </div>
   );
 };

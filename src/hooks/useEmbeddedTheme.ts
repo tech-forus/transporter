@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { IS_WEB } from "../config/host";
+import { setHostViewport } from "../lib/hostViewport";
 
 // When embedded in the FreightCompare parent app's iframe, this app has no
 // idea the host is in dark mode — it's a separate document/origin, so the
@@ -31,6 +32,7 @@ export function useEmbeddedTheme() {
     };
 
     const handler = (event: MessageEvent) => {
+      if (event.data?.type === 'fc_viewport' && typeof event.data.height === 'number') setHostViewport(event.data.height);
       if (event.data?.type === 'fc_theme' && typeof event.data.theme === 'string') {
         applyTheme(event.data.theme);
         applyAccent(event.data.accent);
