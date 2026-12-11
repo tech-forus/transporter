@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import ReviewDecisionsModal from './ReviewDecisionsModal';
+import ReviewDecisionsModal, { valueChips } from './ReviewDecisionsModal';
 
 const items = [
   { field: 'priceRate.rovCharges.basis', quote: 'FOV will be minimum 75/- or 0.2%', reason: 'x' },
@@ -42,5 +42,20 @@ describe('things to check as decisions', () => {
     expect(onResolve).toHaveBeenCalledWith(items[2]);
     fireEvent.click(screen.getByText('Yes, add them to a zone'));
     expect(a.openZones).toHaveBeenCalled();
+  });
+});
+
+describe('figures found in the document', () => {
+  it('pulls rupee, percent, kg and pincode figures out of the quote', () => {
+    expect(valueChips('FOV will be minimum 75/- or 0.2% whichever will be higher.')).toEqual(['₹75', '0.2%']);
+    expect(valueChips('we will charge GST 18% on Invoice')).toEqual(['18%']);
+    expect(valueChips('Minimum Chargeable weights 100kg by train, 25kg and by air 10kg per docket.')).toEqual(['100 kg', '25 kg', '10 kg']);
+    expect(valueChips('13408 pincodes in your list')).toEqual(['13,408 pincodes']);
+    expect(valueChips('Rs. 1,250 per docket')).toEqual(['₹1,250']);
+  });
+  it('shows them as chips in the table row', () => {
+    setup();
+    expect(screen.getByText('₹75')).toBeTruthy();
+    expect(screen.getByText('0.2%')).toBeTruthy();
   });
 });
