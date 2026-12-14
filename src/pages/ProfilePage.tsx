@@ -70,6 +70,7 @@ interface TransporterProfile {
   officeEnd?: string;
   individualLaneRates?: LaneRate[];
   deliveryMode?: string;
+  loadTypes?: string[];
   deliveryTat?: string;
   trackingLink?: string;
   websiteLink?: string;
@@ -784,6 +785,23 @@ const ProfilePage: React.FC = () => {
               {/* Office hours are Business-only (transporterModel requires them only for accountType !== 'individual'). */}
               {!isIndividual && <EditableField label="Office start" fieldKey="officeStart" value={profile.officeStart} onSave={saveField} maxLength={20} />}
               {!isIndividual && <EditableField label="Office end" fieldKey="officeEnd" value={profile.officeEnd} onSave={saveField} maxLength={20} />}
+              {/* Part load, full truck or both: one tap each, at least one stays on once set. */}
+              <div className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="text-slate-500 dark:text-[#8fb0cf]">Load type</span>
+                <span className="flex gap-1.5">
+                  {(['ptl', 'ftl'] as const).map((k) => {
+                    const on = !!profile.loadTypes?.includes(k);
+                    const next = on ? (profile.loadTypes || []).filter((x) => x !== k) : [...(profile.loadTypes || []), k];
+                    return (
+                      <button key={k} type="button" aria-pressed={on} disabled={next.length === 0}
+                        onClick={() => saveField('loadTypes', next.join(',')).catch((e) => toast.error(e?.response?.data?.message || 'Could not save.'))}
+                        className={`rounded-full px-3 py-1 text-xs font-bold ${on ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-300'}`}>
+                        {k === 'ptl' ? 'Part load (PTL)' : 'Full truck (FTL)'}
+                      </button>
+                    );
+                  })}
+                </span>
+              </div>
               <EditableField label="Delivery mode" fieldKey="deliveryMode" nudge={nudged.has('deliveryMode')} value={profile.deliveryMode} onSave={saveField} maxLength={50} />
               <EditableField label="Delivery TAT" fieldKey="deliveryTat" nudge={nudged.has('deliveryTat')} value={profile.deliveryTat} onSave={saveField} maxLength={50} />
               <EditableField label="Experience (years)" fieldKey="experience" nudge={nudged.has('experience')} value={profile.experience} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={2} />

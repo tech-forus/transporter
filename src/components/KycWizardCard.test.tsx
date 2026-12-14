@@ -167,3 +167,18 @@ describe('KycWizardCard — optional steps', () => {
     expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
   });
 });
+
+describe('KycWizardCard — load type and GST certificate', () => {
+  it('asks part load / full truck first, needs a pick, and lists the GST certificate', async () => {
+    reply({}, { kycStatus: 'not_started', needs: { pan: true, coi: false, gst: true, loadType: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('GST Certificate')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(screen.getByRole('heading', { name: 'What loads do you carry?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Step 1 of/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Full truck/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Step 2 of/)).toBeTruthy();
+  });
+});

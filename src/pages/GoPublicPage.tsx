@@ -30,7 +30,7 @@ const GoPublicPage: React.FC = () => {
 
       <p className="flex items-start gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700 dark:bg-white/10 dark:text-[#c9dbec]">
         <Lock size={16} className="mt-0.5 flex-none" />
-        <span>Your private rate contracts stay private. Your customers only see your contract prices.</span>
+        <span>A separate rate you set for one shipper stays private. Your main rates are public.</span>
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
