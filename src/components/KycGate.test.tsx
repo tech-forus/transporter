@@ -18,6 +18,7 @@ describe('KycGate', () => {
     render(<KycGate><p>page</p></KycGate>);
     await waitFor(() => expect(screen.getByText('page')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Start KYC' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByText('Complete Your KYC')).toBeTruthy());
     expect(screen.getByText('Aadhaar Card')).toBeTruthy();
   });
@@ -25,8 +26,9 @@ describe('KycGate', () => {
     status({ aggregator: true });
     render(<KycGate><p>page</p></KycGate>);
     fireEvent.click(await screen.findByRole('button', { name: 'Start KYC' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByText('Aadhaar Card')).toBeTruthy());
-    expect(screen.getByText(/of 5/)).toBeTruthy();
+    expect(screen.getByText(/of 7/)).toBeTruthy();
   });
   it('lets a verified account through to the page', async () => {
     status({ kycStatus: 'verified' });
