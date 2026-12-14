@@ -109,7 +109,7 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
           {/* Every shipper will see the current rates, so offer a last look at them before the request goes out. */}
           {confirmPublic && v !== 'pending_public' && (
             <div role="alertdialog" aria-label="Review rates before going public" className="basis-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1b2b] p-3">
-              <p className="font-bold text-slate-900 dark:text-white">Your customers only see your contract prices. Review them first?</p>
+              <p className="font-bold text-slate-900 dark:text-white">Your main rates will be public. Review them first?</p>
               <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
                 {lines.filter((l) => missingFor(l).length === 0).map((l) => (
                   <li key={l._id}>
