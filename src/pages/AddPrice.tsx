@@ -2078,7 +2078,7 @@ export default function AddPrice() {
               ) : (
                 <Card>
                   <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
-                  <PickupCutoffField value={(priceRate as any).pickupCutoff} onChange={v => setPriceRate(p => ({ ...p, pickupCutoff: v } as PriceRate))} />
+                  <PickupCutoffField value={(priceRate as any).pickupCutoff} onChange={v => setPriceRate(p => ({ ...p, pickupCutoff: v } as PriceRate))} closedDays={(priceRate as any).closedDays} onClosedDays={v => setPriceRate(p => ({ ...p, closedDays: v } as PriceRate))} />
                   <PickupReachCard
                     addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
                     zones={zoneLabels}

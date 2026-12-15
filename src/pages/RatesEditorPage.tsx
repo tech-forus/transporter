@@ -470,7 +470,7 @@ const RatesEditorPage: React.FC = () => {
                 {!linkId && (
                   <div className="border-t border-slate-100 px-5 pt-3">
                     <ReversePickupToggle value={priceRate.reversePickup as boolean | undefined} onChange={(v) => setPriceRate((p) => ({ ...p, reversePickup: v }))} />
-                    <PickupCutoffField value={priceRate.pickupCutoff as string | undefined} onChange={(v) => setPriceRate((p) => ({ ...p, pickupCutoff: v }))} />
+                    <PickupCutoffField value={priceRate.pickupCutoff as string | undefined} onChange={(v) => setPriceRate((p) => ({ ...p, pickupCutoff: v }))} closedDays={priceRate.closedDays as number[] | undefined} onClosedDays={(v) => setPriceRate((p) => ({ ...p, closedDays: v }))} />
                   </div>
                 )}
                 {!linkId && (
