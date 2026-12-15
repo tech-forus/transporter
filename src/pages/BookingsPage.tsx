@@ -70,6 +70,7 @@ interface Booking {
   dropAddress?: string;
   pickupDate?: string;
   pickupTime?: string;
+  reversePickup?: boolean;
   dimensionUnit?: 'cm' | 'inch';
   boxes?: BookingBox[];
   totalBoxes: number;
@@ -320,6 +321,7 @@ const BookingFilesModal = ({ booking, onClose, onChanged, readOnly, initialKind,
             <div className="min-w-0 space-y-1 sm:pr-5">
               <p className={hdrLabel}>Booking</p>
               <h3 className="truncate text-lg font-bold text-slate-900 dark:text-white">{booking.bookingCode}</h3>
+              {booking.reversePickup && <p className="text-sm font-semibold text-amber-600">Reverse pickup: collect from the shipper's customer</p>}
               <p className="truncate text-sm text-slate-600 dark:text-[#8fb0cf]">
                 {booking.pickupPincode} → {booking.dropPincode} · {booking.totalBoxes} box{booking.totalBoxes === 1 ? '' : 'es'} · {booking.totalChargeableWeight} kg
               </p>
@@ -1121,7 +1123,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                   <td className={`${td} w-8 !pr-0 ${look?.edge || ''}`} onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={`Select ${b.bookingCode}`} checked={selected.has(b._id)} onChange={(e) => toggleSelected([b._id], e.target.checked)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-purple-600" />
                   </td>
-                  <td className={`${td} whitespace-nowrap font-bold text-slate-900 dark:text-white`}>{b.bookingCode}</td>
+                  <td className={`${td} whitespace-nowrap font-bold text-slate-900 dark:text-white`}>{b.bookingCode}{b.reversePickup && <span className="block text-xs font-semibold text-amber-600">Reverse pickup</span>}</td>
                   {/* Line names are "<courier> (<your org>)": the org part is you, so only the courier is shown (full name on hover). */}
                   {linesMode && <td className={td} title={b.line || undefined}>{b.line ? b.line.replace(/\s*\([^)]*\)\s*$/, '') || b.line : '—'}</td>}
                   {/* Company (person's name on hover), and the phone to call while the booking is live (same rule as the pop-up:

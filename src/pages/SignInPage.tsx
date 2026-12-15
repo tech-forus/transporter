@@ -28,6 +28,9 @@ export default function SignInPage() {
   const [resendIn, setResendIn] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Forgot password: 'ask' = type the account e-mail, 'confirm' = the code we e-mailed + a new password.
+  const [reset, setReset] = useState<null | 'ask' | 'confirm'>(null);
+  const [newPassword, setNewPassword] = useState('');
 
   const { login, loginWithGoogle, loginWithToken } = useAuth();
   const navigate = useNavigate();
@@ -135,8 +138,41 @@ export default function SignInPage() {
     }
   };
 
+  const sendResetCode = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(identifier.trim())) { toast.error('Enter the e-mail address of your account.'); return; }
+    setIsLoading(true);
+    try {
+      await http.post('/api/transporter/auth/password-reset/initiate', { email: identifier.trim() });
+      toast.success('If that e-mail has an account, a code is on its way.');
+      setOtp('');
+      setReset('confirm');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Couldn't reach the server. Check your connection.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const confirmReset = async () => {
+    if (otp.length < 4 || newPassword.length < 6) { toast.error('Enter the code and a new password of at least 6 characters.'); return; }
+    setIsLoading(true);
+    try {
+      const { data } = await http.post('/api/transporter/auth/password-reset/verify', { email: identifier.trim(), otp, newPassword });
+      toast.success(data?.message || 'Password changed. Log in with it.');
+      setReset(null); setOtp(''); setNewPassword(''); setPassword(''); setMode('password');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Couldn't reach the server. Check your connection.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (reset) {
+      if (reset === 'ask') await sendResetCode(); else await confirmReset();
+      return;
+    }
     if (mode === 'otp') {
       if (sentTo) await verifyOtp();
       else await sendOtp();
@@ -206,10 +242,10 @@ export default function SignInPage() {
           </div>
 
           <h1 className="mt-8 text-2xl font-bold text-slate-900 dark:text-white">
-            {codeStep ? 'Enter the code' : 'Log in'}
+            {reset ? 'Reset your password' : codeStep ? 'Enter the code' : 'Log in'}
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8fb0cf]">
-            {codeStep ? (
+            {reset === 'ask' ? "Enter your account e-mail and we'll send you a code." : reset === 'confirm' ? `Enter the code sent to ${identifier.trim()} and choose a new password.` : codeStep ? (
               <>
                 Sent to {sentToText}.{' '}
                 <button type="button" onClick={() => { setSentTo(null); setOtp(''); }} className="font-semibold text-orange-600 dark:text-orange-400">
@@ -220,7 +256,17 @@ export default function SignInPage() {
           </p>
 
           <form className="mt-6 space-y-3" onSubmit={handleSubmit} noValidate>
-            {codeStep ? (
+            {reset === 'confirm' ? (
+              <>
+                <input id="reset-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus aria-label="Code from your e-mail"
+                  disabled={isLoading} className={`${fieldCls} px-4 text-center text-xl font-semibold tracking-[0.4em] text-slate-900 dark:text-white outline-none`}
+                  placeholder="------" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+                <div className={fieldCls}>
+                  <input id="new-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" aria-label="New password" disabled={isLoading}
+                    className={inputCls} placeholder="New password (6+ characters)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                </div>
+              </>
+            ) : codeStep ? (
               <input id="otp" name="otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
                 aria-label="One-time code"
                 disabled={isLoading}
@@ -245,7 +291,7 @@ export default function SignInPage() {
               </div>
             )}
 
-            {mode === 'password' && (
+            {mode === 'password' && !reset && (
               <div className={fieldCls}>
                 <input id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required disabled={isLoading}
                   aria-label="Password"
@@ -264,11 +310,17 @@ export default function SignInPage() {
               className="w-full h-12 inline-flex items-center justify-center gap-2 rounded-xl text-base font-semibold text-white bg-orange-500 active:bg-orange-600 disabled:bg-orange-300"
             >
               {isLoading && <Loader2 className="w-5 h-5 animate-spin" />}
-              {mode === 'password' ? 'Log in' : codeStep ? 'Verify' : 'Get OTP'}
+              {reset === 'ask' ? 'Send code' : reset === 'confirm' ? 'Change password' : mode === 'password' ? 'Log in' : codeStep ? 'Verify' : 'Get OTP'}
             </button>
           </form>
 
-          {codeStep ? (
+          {reset ? (
+            <p className="mt-4 text-center text-sm font-medium">
+              <button type="button" onClick={() => { setReset(null); setOtp(''); setNewPassword(''); }} disabled={isLoading} className="text-orange-600 dark:text-orange-400">
+                Back to log in
+              </button>
+            </p>
+          ) : codeStep ? (
             <p className="mt-4 text-center text-sm">
               {resendIn > 0 ? (
                 <span className="text-slate-400 dark:text-[#6f93b8]">Resend code in {resendIn}s</span>
@@ -283,10 +335,18 @@ export default function SignInPage() {
               <button type="button" onClick={switchMode} disabled={isLoading} className="text-orange-600 dark:text-orange-400">
                 {mode === 'otp' ? 'Use password' : 'Use OTP instead'}
               </button>
+              {mode === 'password' && (
+                <>
+                  <span className="px-2 text-slate-300">·</span>
+                  <button type="button" onClick={() => { setReset('ask'); setPassword(''); }} disabled={isLoading} className="text-orange-600 dark:text-orange-400">
+                    Forgot password?
+                  </button>
+                </>
+              )}
             </p>
           )}
 
-          {!codeStep && (
+          {!codeStep && !reset && (
             <>
               <div className="relative py-4">
                 <div className="absolute inset-0 flex items-center" aria-hidden="true">
