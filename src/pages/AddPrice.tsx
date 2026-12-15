@@ -50,7 +50,7 @@ import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
 import ReviewDecisionsModal from "../components/ReviewDecisionsModal";
 import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
-import { Upload, X, CheckCircle2, Undo2 } from "lucide-react";
+import { Upload, X, CheckCircle2, Undo2, Info } from "lucide-react";
 import OdaPicker, { readOda, writeOda, odaSummary } from "../components/OdaPicker";
 import ChargeSentenceInput from "../components/ChargeSentenceInput";
 
@@ -844,9 +844,12 @@ export default function AddPrice() {
       }
 
       let workingPriceRate = priceRate;
-      let workingZoneLabels = zoneLabels;
-      let workingZoneRates = zoneRates;
-      let workingZonePincodeData = zonePincodeData;
+      // A carrier-zones read (the quote's own zones, already mapped to pincodes) is the whole picture, so it replaces any earlier
+      // standard-zone guess instead of being unioned into it (that union left 19 standard + 7 carrier zones and a stale row).
+      const carrierRead = allResults.some(r => r.carrierZones);
+      let workingZoneLabels = carrierRead ? [] : zoneLabels;
+      let workingZoneRates = carrierRead ? [] : zoneRates;
+      let workingZonePincodeData = carrierRead ? [] : zonePincodeData;
       const allSourcedFields: string[] = [];
       let anyCompanyName = '';
       let anyGstPct: number | null = null;
@@ -2151,6 +2154,22 @@ export default function AddPrice() {
                 </Card>
               ) : (
                 <Card>
+                  <div className="mb-3 flex items-start gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/30 px-3 py-2 text-xs text-slate-700 dark:text-[#cfe0f1]">
+                    <Info size={14} className="mt-0.5 shrink-0 text-blue-600" />
+                    <p>
+                      <strong>These are FreightCompare's standard zones</strong> (N1, S1, W2…). Your own zone names from the contract are matched to them for you —
+                      don't worry, shippers always see your price calculated correctly. Fill the rows you pick up from; you can fix any cell.
+                    </p>
+                  </div>
+                  <ZoneRateMatrix
+                    zoneLabels={zoneLabels}
+                    zoneRates={zoneRates}
+                    onRatesChange={setZoneRates}
+                    onRemoveZone={handleRemoveZone}
+                    originZone={pickupZone}
+                    title="Zone-to-Zone Rates"
+                    subtitle={<>Per-kilogram rate between each zone — use <strong>Bulk Paste</strong> to import from Excel.</>}
+                  />
                   <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
                   <PickupReachCard
                     addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
@@ -2165,15 +2184,6 @@ export default function AddPrice() {
                       <MapPin size={13} /> Edit service zones
                     </button>
                   </div>
-                  <ZoneRateMatrix
-                    zoneLabels={zoneLabels}
-                    zoneRates={zoneRates}
-                    onRatesChange={setZoneRates}
-                    onRemoveZone={handleRemoveZone}
-                    originZone={pickupZone}
-                    title="Zone-to-Zone Rates"
-                    subtitle={<>Per-kilogram rate between each zone — use <strong>Bulk Paste</strong> to import from Excel.</>}
-                  />
                 </Card>
               )}
             </motion.div>

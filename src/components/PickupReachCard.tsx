@@ -23,6 +23,7 @@ interface Props {
 // areas: zones picked up from (priceRate.originZones, which the calculator honours) and the zones delivered to.
 const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone, zones, pickupZones, onPickupZonesChange, pincodeCount, odaCount }) => {
   const [editing, setEditing] = useState(false);
+  const [customising, setCustomising] = useState(false);
   const pin = value.pincode || addressPincode || '';
   const sameAsAddress = !!addressPincode && pin === addressPincode;
   const all = pickupZones.length === 0 || zones.every(z => pickupZones.includes(z));
@@ -35,7 +36,7 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
   };
 
   return (
-    <div className="mb-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#08141f]/50 p-4 space-y-4">
+    <div className="mt-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] p-3 sm:p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <MapPin size={16} className="text-blue-600 shrink-0" />
         {editing || !pin ? (
@@ -87,29 +88,41 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
       )}
 
       {zones.length > 0 && (
-        <div>
-          <p className="text-sm font-semibold text-slate-700 dark:text-white">Where do you pick up from as standard?</p>
-          <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tap to switch a zone off. Shippers in a switched-off zone will not get your quote.</p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {zones.map(z => {
-              const on = all || pickupZones.includes(z);
-              return (
-                <button
-                  key={z}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggle(z)}
-                  className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] text-slate-500 dark:text-[#8fb0cf] line-through'}`}
-                >
-                  {z}
-                </button>
-              );
-            })}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-700 dark:text-white">
+              <span className="font-semibold">Pick up from:</span>{' '}
+              {all ? `all ${zones.length} zones` : `${zones.filter(z => pickupZones.includes(z)).length} of ${zones.length} zones`}
+            </p>
+            {all && !customising && (
+              <button type="button" onClick={() => setCustomising(true)} className="text-xs font-bold text-blue-600 hover:text-blue-800">Choose zones</button>
+            )}
           </div>
-          <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-white">Where do you deliver?</p>
-          <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">
-            All {zones.length} zone{zones.length === 1 ? '' : 's'} in your service list, {pincodeCount.toLocaleString()} pincodes
-            {odaCount > 0 ? `. ${odaCount.toLocaleString()} of them are ODA (out of delivery area) and charged extra.` : '.'}
+          {(!all || customising) && (
+            <>
+              <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tap a zone to switch it off. Shippers in a switched-off zone will not get your quote.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {zones.map(z => {
+                  const on = all || pickupZones.includes(z);
+                  return (
+                    <button
+                      key={z}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggle(z)}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] text-slate-400 dark:text-[#8fb0cf]'}`}
+                    >
+                      {z}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <p className="text-sm text-slate-700 dark:text-white">
+            <span className="font-semibold">Deliver to:</span>{' '}
+            all {zones.length} zone{zones.length === 1 ? '' : 's'}, {pincodeCount.toLocaleString()} pincodes
+            {odaCount > 0 ? <span className="text-slate-500 dark:text-[#8fb0cf]"> · {odaCount.toLocaleString()} are ODA (out of delivery area), charged extra</span> : null}
           </p>
         </div>
       )}

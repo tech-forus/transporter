@@ -14,30 +14,28 @@ const ReversePickupToggle: React.FC<Props> = ({ value, onChange }) => {
       type="button"
       aria-pressed={value === on}
       onClick={() => onChange(on)}
-      className={`flex-1 rounded-lg border-2 px-4 py-2 text-sm font-bold transition-colors ${
-        value === on
-          ? 'border-blue-600 bg-blue-600 text-white'
-          : 'border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] text-slate-700 dark:text-white hover:border-blue-400'
+      className={`px-4 py-1.5 text-sm font-semibold transition-colors ${
+        value === on ? 'bg-blue-600 text-white' : 'bg-white dark:bg-[#0d2438] text-slate-600 dark:text-white hover:bg-slate-50'
       }`}
     >
       {label}
     </button>
   );
   return (
-    <div className="mb-4 rounded-xl border-2 border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/30 p-4">
-      <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-        <RotateCcw size={16} className="text-blue-600 shrink-0" /> Do you do reverse pickup?
-      </p>
-      <p className="mt-1 text-sm text-slate-600 dark:text-[#8fb0cf]">
-        Reverse pickup means you collect goods from the shipper's customer and bring them back to the shipper, for example returns.
-      </p>
-      <div className="mt-3 flex gap-2 sm:max-w-xs">
-        {choice(true, 'Yes')}
-        {choice(false, 'No')}
+    <div className="mt-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+          <RotateCcw size={16} className="text-blue-600 shrink-0" /> Do you do reverse pickup?
+          <span className="font-normal text-slate-500 dark:text-[#8fb0cf]">(collecting returns from the shipper's customer)</span>
+        </p>
+        <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 dark:border-[#1d3f5c] divide-x divide-slate-300 dark:divide-[#1d3f5c]">
+          {choice(true, 'Yes')}
+          {choice(false, 'No')}
+        </div>
       </div>
-      <p className="mt-2 text-xs text-slate-500 dark:text-[#8fb0cf]">
+      <p className="mt-1.5 text-xs text-slate-500 dark:text-[#8fb0cf]">
         {value
-          ? "Shippers who need a reverse pickup will see you in their results, at these same rates. Any extra charge for it is shown from your rate card's terms."
+          ? "Shippers who need a reverse pickup will see you, at these same rates. Any extra charge comes from your rate card's terms."
           : 'Shippers looking for a reverse pickup will not see you.'}
       </p>
     </div>
