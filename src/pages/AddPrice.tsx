@@ -844,9 +844,12 @@ export default function AddPrice() {
       }
 
       let workingPriceRate = priceRate;
-      let workingZoneLabels = zoneLabels;
-      let workingZoneRates = zoneRates;
-      let workingZonePincodeData = zonePincodeData;
+      // A carrier-zones read (the quote's own zones, already mapped to pincodes) is the whole picture, so it replaces any earlier
+      // standard-zone guess instead of being unioned into it (that union left 19 standard + 7 carrier zones and a stale row).
+      const carrierRead = allResults.some(r => r.carrierZones);
+      let workingZoneLabels = carrierRead ? [] : zoneLabels;
+      let workingZoneRates = carrierRead ? [] : zoneRates;
+      let workingZonePincodeData = carrierRead ? [] : zonePincodeData;
       const allSourcedFields: string[] = [];
       let anyCompanyName = '';
       let anyGstPct: number | null = null;
