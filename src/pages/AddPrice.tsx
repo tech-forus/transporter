@@ -45,6 +45,7 @@ import {
 import { tryParseExcelClientSide, resolveOriginPincode, readWorkbookRows } from "../lib/clientExcelParser";
 import PickupReachCard, { type PickupChoice } from "../components/PickupReachCard";
 import ReversePickupToggle from "../components/ReversePickupToggle";
+import PickupCutoffField from "../components/PickupCutoffField";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
 import { withContractExtras, describeOda, REVIEW_STORAGE_KEY, type ReviewItem } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
@@ -2077,6 +2078,7 @@ export default function AddPrice() {
               ) : (
                 <Card>
                   <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
+                  <PickupCutoffField value={(priceRate as any).pickupCutoff} onChange={v => setPriceRate(p => ({ ...p, pickupCutoff: v } as PriceRate))} />
                   <PickupReachCard
                     addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
                     zones={zoneLabels}
