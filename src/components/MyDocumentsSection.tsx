@@ -19,10 +19,19 @@ import {
   useMyDocuments, openMyFile, validateDocFile, formatSize, formatDate,
   type DocInfo, type PhotoGroupInfo, type DocStatus,
 } from '../hooks/useMyDocuments';
+import { needsShrink, shrinkImage } from '../lib/shrinkImage';
 
 axios.defaults.withCredentials = true;
 
-type Kind = 'aadhaar' | 'selfie' | 'businessPhotos';
+type PaperKind = 'cancelledCheque' | 'gstCertificate' | 'addressProof' | 'coi';
+type Kind = 'aadhaar' | 'selfie' | 'businessPhotos' | PaperKind;
+
+const PAPER_TILES: { kind: PaperKind; title: string; hint: string }[] = [
+  { kind: 'cancelledCheque', title: 'Cancelled cheque', hint: 'Cheque marked "cancelled"' },
+  { kind: 'gstCertificate', title: 'GST certificate', hint: 'GST registration certificate' },
+  { kind: 'addressProof', title: 'Rent or ownership proof', hint: 'Rent agreement or property paper' },
+  { kind: 'coi', title: 'Certificate of incorporation', hint: 'Only for a company or LLP' },
+];
 
 const CATEGORY_LABELS: Record<string, string> = {
   serviceability: 'Serviceable pincodes',
@@ -76,7 +85,8 @@ const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, showStatus, onR
     : [];
   const status = (info?.status ?? 'pending') as DocStatus;
 
-  const upload = async (picked: File[]) => {
+  const upload = async (files: File[]) => {
+    const picked = files.some(needsShrink) ? await Promise.all(files.map((f) => shrinkImage(f))) : files;
     if (picked.length === 0) return;
     if (isGroup && picked.length < 3) { toast.error('Please choose at least 3 photos.'); return; }
     for (const f of picked) {
@@ -154,7 +164,8 @@ const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, showStatus, onR
 const MyDocumentsSection: React.FC<{ docs: ReturnType<typeof useMyDocuments> }> = ({ docs }) => {
   const { data, loading, error, refresh } = docs;
   // All uploaded and in the same state (the usual case) -> one badge in the header instead of one per row.
-  const infos = data ? [data.documents.aadhaar, data.documents.selfie, data.documents.businessPhotos] : [];
+  const infos = data ? [data.documents.aadhaar, data.documents.selfie, data.documents.businessPhotos,
+    ...PAPER_TILES.map((p) => data.documents[p.kind]).filter(Boolean)] : [];
   const statuses = new Set(infos.map((i) => (i ? i.status ?? 'pending' : 'missing')));
   const shared = statuses.size === 1 && !statuses.has('missing') ? ([...statuses][0] as DocStatus) : null;
 
@@ -170,6 +181,9 @@ const MyDocumentsSection: React.FC<{ docs: ReturnType<typeof useMyDocuments> }> 
               <DocTile kind="aadhaar" title="Aadhaar card" hint="Of the company representative" info={data.documents.aadhaar} showStatus={!shared} onReplaced={refresh} />
               <DocTile kind="selfie" title="Live selfie" hint="Matched with your Aadhaar" info={data.documents.selfie} showStatus={!shared} onReplaced={refresh} />
               <DocTile kind="businessPhotos" title="Office / warehouse photos" hint="At least 3, different angles" info={data.documents.businessPhotos} showStatus={!shared} onReplaced={refresh} />
+              {PAPER_TILES.map((p) => (
+                <DocTile key={p.kind} kind={p.kind} title={p.title} hint={p.hint} info={data.documents[p.kind] ?? null} showStatus={!shared} onReplaced={refresh} />
+              ))}
             </ul>
 
             {data.rateFiles.length > 0 && (

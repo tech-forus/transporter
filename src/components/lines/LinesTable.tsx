@@ -10,6 +10,7 @@ import { API_BASE_URL } from '../../config/apiConfig';
 import { useAuth } from '../../hooks/useAuth';
 import { hasRatesDraft } from '../../utils/ratesDraft';
 import { usePublicStatus, requestGoPublic, cancelGoPublicRequest } from '../GoPublicCard';
+import GoPublicModal, { kycMissing } from '../GoPublicModal';
 import LineCard, { type Line, type LineFocus } from './LineCard';
 import SetupChecklist from './SetupChecklist';
 
@@ -64,6 +65,7 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
   const { status: pub, refresh: refreshPub } = usePublicStatus();
   const [pubBusy, setPubBusy] = useState(false);
   const [confirmPublic, setConfirmPublic] = useState(false);
+  const [kycAsk, setKycAsk] = useState(false);
 
   const manageRates = async (l: Line) => {
     setBusy(l._id);
@@ -98,13 +100,14 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] px-4 py-2.5 text-xs text-slate-700 dark:text-slate-200">
           <Lock size={14} className="flex-none" />
           {v === 'pending_public'
-            ? <><span className="flex-1"><b>Public listing pending admin approval.</b> Until then only {who} sees your couriers.</span>
+            ? <><span className="flex-1"><b>{kycMissing(pub?.kycStatus) ? 'Request saved. Finish your KYC.' : 'Public listing pending admin approval.'}</b> Until then only {who} sees your couriers.</span>
+                {kycMissing(pub?.kycStatus) && <Link to="/transporter-kyc" className={PRIMARY}>Do KYC</Link>}
                 <button type="button" disabled={pubBusy} onClick={() => goPublic(true)} className={QUIET}>Withdraw request</button></>
             : <><span className="flex-1">
                   <b>Only {who} sees your couriers.</b> After going public, other shippers see a courier when it is cheaper than their own vendors (or always, if they have none).
                   {v === 'rejected' && pub?.rejectionReason && <span className="block text-red-700">Last request not approved: {pub.rejectionReason}</span>}
                 </span>
-                <button type="button" disabled={pubBusy || confirmPublic} onClick={() => setConfirmPublic(true)} className={PRIMARY}>{v === 'rejected' ? 'Request again' : 'Request public listing'}</button></>}
+                <button type="button" disabled={pubBusy || confirmPublic} onClick={() => (kycMissing(pub?.kycStatus) ? setKycAsk(true) : setConfirmPublic(true))} className={PRIMARY}>{v === 'rejected' ? 'Request again' : 'Request public listing'}</button></>}
           {/* Every shipper will see the current rates, so offer a last look at them before the request goes out. */}
           {confirmPublic && v !== 'pending_public' && (
             <div role="alertdialog" aria-label="Review rates before going public" className="basis-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1b2b] p-3">
@@ -124,6 +127,7 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
           )}
         </div>
       )}
+      {kycAsk && <GoPublicModal open onClose={() => setKycAsk(false)} />}
 
       <div className="overflow-x-auto bg-white dark:bg-[#0d2438]">
         <table className="w-full min-w-[900px] table-fixed border-collapse text-xs">

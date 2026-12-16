@@ -26,7 +26,8 @@ describe('KycGate', () => {
     render(<KycGate><p>page</p></KycGate>);
     fireEvent.click(await screen.findByRole('button', { name: 'Start KYC' }));
     await waitFor(() => expect(screen.getByText('Aadhaar or PAN card')).toBeTruthy());
-    expect(screen.getByText(/of 5/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    expect(await screen.findByText(/of 5/)).toBeTruthy();
   });
   it('lets a verified account through to the page', async () => {
     status({ kycStatus: 'verified' });

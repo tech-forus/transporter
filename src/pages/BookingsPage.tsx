@@ -1042,8 +1042,8 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
         {/* Quiet one-line card in the page's own look (white card, amber dot), not the loud blue banner. */}
         {!linesMode && <GoPublicCard strip />}
         {!linesMode && isAggregator && <div className="mb-5"><AggregatorBanner /></div>}
-        {/* One "Finish setup" card for everything a new carrier still owes: rates and KYC, each one row, one button. */}
-        {!linesMode && (needsRates || !kycDone) && (
+        {/* One "Finish setup" card: rates only. KYC is asked when they choose to go public (or accept a booking). */}
+        {!linesMode && needsRates && (
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 dark:border-indigo-900/40 dark:bg-indigo-900/20">
             <p className="px-4 pt-3 text-sm font-bold text-slate-800 dark:text-white">Finish setup to get bookings</p>
             <ul className="divide-y divide-indigo-100 dark:divide-indigo-900/40">
@@ -1053,14 +1053,6 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                   <Link to={setupPath} className="inline-flex flex-none items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
                     Add rates <ArrowRight size={14} />
                   </Link>
-                </li>
-              )}
-              {!kycDone && (
-                <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-                  <p className="min-w-0 text-sm text-slate-700 dark:text-[#cfe0f0]"><b>Finish KYC</b> <span className="text-slate-500 dark:text-[#8fb0cf]">· Aadhaar or PAN, a live selfie and a few photos. Needed to accept bookings.</span></p>
-                  <button type="button" onClick={openKyc} className={`inline-flex flex-none items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold ${needsRates ? 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
-                    Start KYC
-                  </button>
                 </li>
               )}
             </ul>

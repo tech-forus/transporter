@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import { Loader2, Upload, CheckCircle2, X, FileText, XCircle } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 import LiveSelfieCapture from './LiveSelfieCapture';
+import { needsShrink, shrinkImage } from '../lib/shrinkImage';
 
 axios.defaults.withCredentials = true;
 
@@ -66,14 +67,24 @@ interface KycStatusResponse {
     businessPhotos: PhotoGroupStatus;
     vehicleRc: SingleDocStatus;
     driverDl: SingleDocStatus;
-  };
+  } & Partial<Record<PaperKey, SingleDocStatus>>;
+  // Which business papers this account must give. Absent = the server does not take them (never ask then).
+  required?: Record<PaperKey, boolean>;
 }
 
-type SingleFileKey = 'aadhaar' | 'selfie' | 'vehicleRc' | 'driverDl';
+type PaperKey = 'cancelledCheque' | 'gstCertificate' | 'addressProof' | 'coi';
+type SingleFileKey = 'aadhaar' | 'selfie' | 'vehicleRc' | 'driverDl' | PaperKey;
+
+const PAPERS: { key: PaperKey; title: string; hint: string }[] = [
+  { key: 'cancelledCheque', title: 'Cancelled cheque', hint: 'Photo of a cheque marked "cancelled"' },
+  { key: 'gstCertificate', title: 'GST certificate', hint: 'Your GST registration certificate' },
+  { key: 'addressProof', title: 'Rent or ownership proof', hint: 'Rent agreement or property paper' },
+  { key: 'coi', title: 'COI', hint: 'Certificate of incorporation' },
+];
 
 interface StepDef {
   optional?: boolean;
-  key: SingleFileKey | 'businessPhotos';
+  key: SingleFileKey | 'businessPhotos' | 'papers';
   title: string;
   description: string;
 }
@@ -82,9 +93,20 @@ const STEPS: StepDef[] = [
   { key: 'aadhaar', title: 'Aadhaar Card', description: "Upload the company representative's Aadhaar card." },
   { key: 'selfie', title: 'Live Selfie', description: "Take a live selfie of the same person right now, for identity verification against the Aadhaar card — this must be captured live, not uploaded from your gallery." },
   { key: 'businessPhotos', title: 'Business Location Photos', description: `Upload at least ${MIN_BUSINESS_PHOTOS} photos of your office/warehouse from different angles — camera capture or file upload, either is fine.` },
+  { key: 'papers', title: 'Business Papers', description: 'One photo or PDF of each.' },
   { key: 'vehicleRc', title: 'Vehicle RC', description: 'Registration Certificate of one vehicle. You can add more vehicles later from your profile.' },
   { key: 'driverDl', title: 'Driver DL', description: "One driver's license. You can add more drivers later from your profile." },
 ];
+
+// One-line "what to have ready" for the opening list.
+const KYC_HINT: Partial<Record<StepDef['key'], string>> = {
+  aadhaar: "Photo or PDF of the company representative's card",
+  selfie: 'Taken live with your camera, not from the gallery',
+  businessPhotos: `At least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse`,
+  papers: 'Cheque, GST certificate, rent or ownership proof, COI',
+  vehicleRc: 'Registration certificate of one vehicle, if you have one',
+  driverDl: 'Licence of one driver, if you have one',
+};
 
 // An aggregator sells through couriers: it gives ID, selfie and premises photos; the vehicle and driver papers are optional
 // (the courier can also add them on each booking).
@@ -144,9 +166,11 @@ interface KycWizardCardProps {
 
 export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   const [stepIndex, setStepIndex] = useState(0);
+  const [intro, setIntro] = useState(true); // first screen: the list of documents, so nobody is surprised at step 4
   // Only the documents that need attention (missing or rejected). A brand-new account needs all five.
-  const [steps, setSteps] = useState<StepDef[]>(STEPS);
-  const [baseSteps, setBaseSteps] = useState<StepDef[]>(STEPS);
+  const [steps, setSteps] = useState<StepDef[]>(() => STEPS.filter((s) => s.key !== 'papers'));
+  const [baseSteps, setBaseSteps] = useState<StepDef[]>(() => STEPS.filter((s) => s.key !== 'papers'));
+  const [papers, setPapers] = useState<PaperKey[]>([]); // the business papers to ask for in this round
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [priorStatus, setPriorStatus] = useState<KycStatusResponse | null>(null);
   const [singleFiles, setSingleFiles] = useState<Record<SingleFileKey, File | null>>({
@@ -154,6 +178,10 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     selfie: null,
     vehicleRc: null,
     driverDl: null,
+    cancelledCheque: null,
+    gstCertificate: null,
+    addressProof: null,
+    coi: null,
   });
   const [businessPhotos, setBusinessPhotos] = useState<File[]>([]);
   const [vehicleNumber, setVehicleNumber] = useState('');
@@ -169,15 +197,15 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       .get<{ success: boolean } & KycStatusResponse>(`${API_BASE_URL}/api/transporter/kyc/status`)
       .then(({ data }) => {
         setPriorStatus(data);
-        const base = STEPS.map(data.aggregator ? forAggregator : forBusiness);
+        const base = STEPS.map(data.aggregator ? forAggregator : forBusiness).filter((s) => s.key !== 'papers' || !!data.required);
         setBaseSteps(base);
-        const needed = base.filter((s) => {
-          const doc = data.documents?.[s.key];
-          if (doc?.status === 'rejected') return true;
-          // Optional papers are asked for only while nothing at all was submitted yet.
-          const submittedBefore = Object.values(data.documents || {}).some((d: any) => d && d.status);
-          return !doc && !(s.optional && submittedBefore);
-        });
+        // Optional papers are asked for only while nothing at all was submitted yet.
+        const submittedBefore = Object.values(data.documents || {}).some((d: any) => d && d.status);
+        const ask = (doc: SingleDocStatus | PhotoGroupStatus | undefined, optional?: boolean) =>
+          doc?.status === 'rejected' || (!doc && !(optional && submittedBefore));
+        const askPapers = data.required ? PAPERS.filter((p) => ask(data.documents?.[p.key], !data.required![p.key])).map((p) => p.key) : [];
+        setPapers(askPapers);
+        const needed = base.filter((s) => (s.key === 'papers' ? askPapers.length > 0 : ask(data.documents?.[s.key], s.optional)));
         if (needed.length > 0) setSteps(needed);
         setStepIndex(0);
         // Start from what is already on file instead of blank fields.
@@ -198,12 +226,14 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
 
   const step = steps[stepIndex];
   const partial = steps.length < baseSteps.length;
-  const priorDoc = priorStatus?.documents[step.key] ?? null;
+  const toAsk = steps.reduce((n, st) => n + (st.key === 'papers' ? papers.length : 1), 0);
+  const priorDoc = step.key === 'papers' ? null : priorStatus?.documents[step.key] ?? null;
   const rejectedReason = priorDoc?.status === 'rejected' ? priorDoc.rejectionReason : null;
   const alreadyVerified = priorDoc?.status === 'verified';
 
-  const handleSingleFileChange = (key: SingleFileKey, fileList: FileList | null) => {
-    const file = fileList?.[0] || null;
+  const handleSingleFileChange = async (key: SingleFileKey, fileList: FileList | null) => {
+    let file = fileList?.[0] || null;
+    if (file && needsShrink(file)) file = await shrinkImage(file);
     if (file) {
       const error = validateFile(file);
       if (error) {
@@ -214,10 +244,12 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     setSingleFiles((prev) => ({ ...prev, [key]: file }));
   };
 
-  const handleAddBusinessPhotos = (fileList: FileList | null) => {
+  const handleAddBusinessPhotos = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    let picked = Array.from(fileList);
+    if (picked.some(needsShrink)) picked = await Promise.all(picked.map((f) => shrinkImage(f)));
     const validFiles: File[] = [];
-    for (const file of Array.from(fileList)) {
+    for (const file of picked) {
       const error = validateFile(file);
       if (error) {
         toast.error(`${file.name}: ${error}`);
@@ -235,6 +267,11 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   };
 
   const canAdvance = (): boolean => {
+    if (step.key === 'papers') {
+      const gap = PAPERS.find((p) => papers.includes(p.key) && priorStatus?.required?.[p.key] && !singleFiles[p.key]);
+      if (gap) toast.error(`Please upload the ${gap.title === 'COI' ? 'COI' : gap.title.toLowerCase()}.`);
+      return !gap;
+    }
     if (step.key === 'businessPhotos') {
       if (!alreadyVerified && businessPhotos.length < MIN_BUSINESS_PHOTOS) {
         toast.error(`Please upload at least ${MIN_BUSINESS_PHOTOS} photos (${businessPhotos.length} selected).`);
@@ -292,6 +329,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       if (singleFiles.aadhaar) formData.append('aadhaar', singleFiles.aadhaar);
       if (singleFiles.selfie) formData.append('selfie', singleFiles.selfie);
       businessPhotos.forEach((file) => formData.append('businessPhotos', file));
+      for (const key of papers) if (singleFiles[key]) formData.append(key, singleFiles[key]!);
       if (singleFiles.vehicleRc) formData.append('vehicleRc', singleFiles.vehicleRc);
       if (singleFiles.driverDl) formData.append('driverDl', singleFiles.driverDl);
       // Vehicle / driver details travel only with the RC / DL they belong to.
@@ -329,6 +367,35 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     );
   }
 
+  if (intro) {
+    const required = steps.filter((s) => !s.optional).length;
+    return (
+      <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-5">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">{partial ? 'Re-upload Your Documents' : 'Complete Your KYC'}</h2>
+          <p className="text-sm text-slate-500">
+            Keep {steps.length === 1 ? 'this document' : 'these documents'} ready{required < steps.length ? `: ${required} required, ${steps.length - required} optional` : ''}.
+          </p>
+        </div>
+        <ol className="space-y-2">
+          {steps.map((s, i) => (
+            <li key={s.key} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <span className="mt-0.5 grid h-6 w-6 flex-none place-items-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-800">{s.title.replace(' (optional)', '')}{s.optional && <span className="ml-1.5 text-xs font-medium text-slate-400">Optional</span>}</span>
+                <span className="block text-xs text-slate-500">{KYC_HINT[s.key]}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <button type="button" onClick={() => setIntro(false)}
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md shadow-blue-500/20 transition-all">
+          Start
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-5">
       <div>
@@ -336,7 +403,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         <p className="text-sm text-slate-500">Step {stepIndex + 1} of {steps.length}</p>
         {partial && (
           <p className="mt-1 text-xs text-slate-400">
-            {steps.length} document{steps.length === 1 ? '' : 's'} need{steps.length === 1 ? 's' : ''} to be uploaded again. The rest are already verified or under review.
+            {toAsk} document{toAsk === 1 ? '' : 's'} to upload. The rest are already verified or under review.
           </p>
         )}
       </div>
@@ -407,7 +474,25 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         </div>
       )}
 
-      {step.key === 'selfie' ? (
+      {step.key === 'papers' ? (
+        <div className="grid grid-cols-2 gap-3">
+          {PAPERS.filter((p) => papers.includes(p.key)).map((p) => {
+            const file = singleFiles[p.key];
+            const before = priorStatus?.documents[p.key];
+            return (
+              <label key={p.key} className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-dashed px-2 py-2.5 text-center transition-colors hover:border-blue-400 ${file ? 'border-green-500 bg-green-50' : 'border-slate-300'}`}>
+                <input type="file" aria-label={p.title} accept={ACCEPTED_ACCEPT_ATTR} className="hidden"
+                  onChange={(e) => handleSingleFileChange(p.key, e.target.files)} />
+                {file ? <CheckCircle2 className="text-green-600" size={22} /> : <Upload className="text-slate-400" size={22} />}
+                <span className="text-sm font-semibold text-slate-800">{p.title}{!priorStatus?.required?.[p.key] && <span className="ml-1 text-xs font-medium text-slate-400">Optional</span>}</span>
+                <span className="w-full truncate text-xs text-slate-500">{file ? file.name : p.hint}</span>
+                {before?.status === 'rejected' && !file && <span className="text-xs font-medium text-red-600">Rejected: {before.rejectionReason}</span>}
+              </label>
+            );
+          })}
+          <p className="col-span-2 text-center text-xs text-slate-400">JPG, PNG or PDF, max 5MB each. Large photos are made smaller for you.</p>
+        </div>
+      ) : step.key === 'selfie' ? (
         <div className="space-y-3">
           {singleFiles.aadhaar && <AadhaarPreview file={singleFiles.aadhaar} />}
           <LiveSelfieCapture

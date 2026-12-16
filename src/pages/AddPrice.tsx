@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, ChangeEvent, FormEvent } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { API_BASE_URL } from "../config/apiConfig";
+import { useInviterName, withShipper } from "../hooks/useInviterName";
 import { getStoredReferral, getStoredTransporterReferral } from "../utils/referral";
 import { useNavigate } from "react-router-dom";
 import {
@@ -350,6 +351,7 @@ export default function AddPrice() {
   // either upload more documents or fill just the gap manually.
   const [showUploadStep, setShowUploadStep] = useState(false);
   const [uploadDismissed, setUploadDismissed] = useState(false);
+  const wShipper = withShipper(useInviterName());
   const [uploadFiles, setUploadFiles] = useState<UploadItem[]>([]);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'processing' | 'success' | 'failed'>('idle');
   // Kept for debugging in React DevTools only — never rendered (transporters see TruckProgressAnimation).
@@ -1279,25 +1281,43 @@ export default function AddPrice() {
     window.parent?.postMessage({ type: 'transporter_iframe_nav_state', canGoBack: false }, '*');
   }, []);
 
+  // One "go back one level" for both the app's back button (message below) and the browser/website Back button (popstate below).
+  const handleBackAction = () => {
+    if (showZonePicker) { setShowZonePicker(false); return; }
+    if (showZoneUploadPanel) { setShowZoneUploadPanel(false); return; }
+    if (step > 0) { goBack(); return; }
+    if (isReturningTransporter && !showUploadStep) { openUploadScreen(); return; }
+    if (isReturningTransporter) {
+      // Nothing is saved to the account until Save on the last step: say so before leaving (the draft stays on this device).
+      if (hasUnsavedPricingDraft() && !window.confirm('Leave without saving? What you entered is kept on this device, but your rates are only saved to your account when you press Save on the last step.')) return;
+      navigate('/dashboard');
+      return;
+    }
+    goBackToUpload();
+  };
+  const backActionRef = useRef(handleBackAction);
+  backActionRef.current = handleBackAction;
+
   useEffect(() => {
     const handler = (e: MessageEvent) => {
       if (e.data?.type !== 'transporter_iframe_consume_back') return;
-      if (showZonePicker) { setShowZonePicker(false); return; }
-      if (showZoneUploadPanel) { setShowZoneUploadPanel(false); return; }
-      if (step > 0) { goBack(); return; }
-      if (isReturningTransporter && !showUploadStep) { openUploadScreen(); return; }
-      if (isReturningTransporter) {
-        // Nothing is saved to the account until Save on the last step: say so before leaving (the draft stays on this device).
-        if (hasUnsavedPricingDraft() && !window.confirm('Leave without saving? What you entered is kept on this device, but your rates are only saved to your account when you press Save on the last step.')) return;
-        navigate('/dashboard');
-        return;
-      }
-      goBackToUpload();
+      backActionRef.current();
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showZonePicker, showZoneUploadPanel, step, isReturningTransporter, showUploadStep]);
+  }, []);
+
+  // Browser Back used to leave this page for the sign-up route, which bounces a logged-in user to the dashboard in the middle of
+  // setup. A guard history entry makes Back step through this page instead; each Back re-arms the guard.
+  useEffect(() => {
+    window.history.pushState({ setupGuard: true }, '');
+    const onPop = () => {
+      window.history.pushState({ setupGuard: true }, '');
+      backActionRef.current();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // ── Side panel ────────────────────────────────────────────────────────────
   // Any step can be opened from here in any order; handleSubmit re-checks
@@ -1337,9 +1357,11 @@ export default function AddPrice() {
     { key: 'kyc', label: 'KYC documents', status: 'todo', hint: 'Next, after you save' },
   ];
   const withPanel = (content: React.ReactNode) => (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_240px] lg:items-start lg:gap-4">
+    <div className="lg:pr-[17rem]">
       <div className="min-w-0">{content}</div>
-      <SetupProgressPanel steps={setupSteps} className="hidden lg:block" />
+      <div className="hidden lg:block fixed right-0 top-0 bottom-0 z-10 w-64 overflow-y-auto border-l border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438]">
+        <SetupProgressPanel steps={setupSteps} className="!rounded-none !border-0 !shadow-none" />
+      </div>
     </div>
   );
 
@@ -1460,6 +1482,16 @@ export default function AddPrice() {
   // fall back to manual entry only if they have none, and if extraction came
   // back partial, name exactly what's still missing rather than silently
   // dumping them into the full table.
+  // Until the session check answers we do not know whether this is the upload screen or the manual table, and
+  // guessing showed the charges table for ~2 s before the upload screen replaced it. Neutral loader instead.
+  if (!returningCheckDone) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-[#08141f] flex items-center justify-center">
+        <Loader2 className="animate-spin text-slate-400" size={22} />
+      </div>
+    );
+  }
+
   if (showUploadStep) {
     /* pb-24 below clears IframeNav's fixed bottom bar (measured ~65px live) —
        this div IS the page's own min-h-screen root, so padding added here
@@ -1473,11 +1505,7 @@ export default function AddPrice() {
         <div className="container mx-auto max-w-5xl">
           {withPanel(
           <div className="mx-auto max-w-xl bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200/60 dark:border-[#1d3f5c] p-5 sm:p-6">
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Add your routes & rates</h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-[#8fb0cf]">
-              Upload your rate card, zone/pincode coverage sheet, or serviceability doc — PDF, Excel, CSV, Word, or photos of the papers all work.
-              We'll read them and fill in the rest for you. If anything's missing or unclear, we'll tell you exactly what — so you can add it yourself or upload another document that covers it.
-            </p>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Upload your rate contract{wShipper} and your pincode list</h1>
 
             {(uploadStatus === 'idle' || uploadStatus === 'failed') && (
               <>

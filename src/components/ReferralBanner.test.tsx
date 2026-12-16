@@ -51,11 +51,4 @@ describe('ReferralBanner checklist slideshow', () => {
     fireEvent.mouseEnter(tablist.parentElement!.parentElement!);
     expect(document.querySelector('[style*="fc-dwell"]')!.getAttribute('style')).toContain('paused');
   });
-
-  it('switching Business/Individual goes back to the first section', async () => {
-    await renderOpen();
-    fireEvent.click(screen.getByRole('button', { name: /next section/i }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Individual' }));
-    expect(selected()).toBe(0);
-  });
 });

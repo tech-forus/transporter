@@ -61,6 +61,10 @@ export interface MyDocuments {
     aadhaar: DocInfo | null;
     selfie: DocInfo | null;
     businessPhotos: PhotoGroupInfo | null;
+    cancelledCheque?: DocInfo | null;
+    gstCertificate?: DocInfo | null;
+    addressProof?: DocInfo | null;
+    coi?: DocInfo | null;
   };
   vehicles: VehicleInfo[];
   drivers: DriverInfo[];

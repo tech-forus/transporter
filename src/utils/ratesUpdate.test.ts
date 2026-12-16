@@ -164,3 +164,11 @@ it('ignores a typed ROV the extractor did not mark as read from the document', a
   const { readContractExtras } = await import('../lib/contractExtras');
   expect(readContractExtras({ _chargeFieldsFromSource: ['fuel'], pricing: { priceRate: { rovCharges: { v: 0.2, f: 75, combine: 'max' } } } }).rov).toBeUndefined();
 });
+
+it('tells the carrier when a contract came without a pincode list, without counting that as a change', async () => {
+  const { parseUtsfOutput } = await import('../lib/standaloneUtsfExtraction');
+  const sheet = parseUtsfOutput({ contract: { zoneRates: { 'North-1': { 'North-1': 12 } } } });
+  const plan = planRatesUpdate({ priceRate: {}, zoneRates: {} }, [sheet]);
+  expect(plan.extrasNotes.join(' ')).toMatch(/no pincode list/);
+  expect(plan.changed).toBe(false);
+});

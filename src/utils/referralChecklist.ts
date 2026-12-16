@@ -13,10 +13,11 @@ const KYC_SECTION: ChecklistSection = {
   subtitle: 'You may be asked for these before you can use your dashboard. JPG, PNG or PDF, up to 5 MB each.',
   items: [
     { id: 'kyc.aadhaar', label: 'Aadhaar card', hint: 'Of the company representative (or yourself, if you are an individual).' },
+    { id: 'kyc.pan', label: 'PAN card' },
     { id: 'kyc.selfie', label: 'A live selfie', hint: 'Taken with your camera on the spot to match your Aadhaar. It cannot be uploaded from the gallery.' },
     { id: 'kyc.photos', label: 'Photos of your office or warehouse', hint: 'At least 3, from different angles.' },
-    { id: 'kyc.rc', label: 'Vehicle RC', hint: 'Registration certificate of one vehicle. More can be added later.' },
-    { id: 'kyc.dl', label: "Driver's licence", hint: "One driver's licence. More can be added later." },
+    { id: 'kyc.coi', label: 'Certificate of Incorporation (COI)' },
+    { id: 'kyc.premises', label: 'Rent agreement or ownership proof', hint: 'For your office or warehouse.' },
   ],
 };
 

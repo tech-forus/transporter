@@ -9,16 +9,11 @@ import {
 
 // How long each checklist section stays on screen before sliding to the next.
 const DWELL_MS = 6000;
-
-const TABS: { id: AccountTab; label: string }[] = [
-  { id: 'business', label: 'Business' },
-  { id: 'individual', label: 'Individual' },
-];
+const tab: AccountTab = 'business';
 
 const ReferralBanner: React.FC = () => {
   const [inviter, setInviter] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<AccountTab>('business');
   const [checked, setChecked] = useState<Record<string, boolean>>(loadChecked);
   const startRef = useRef<HTMLButtonElement>(null);
   // The checklist is a slideshow (one section at a time). It advances on its own, but the user can
@@ -38,7 +33,7 @@ const ReferralBanner: React.FC = () => {
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     ro?.observe(el);
     return () => ro?.disconnect();
-  }, [open, page, tab]);
+  }, [open, page]);
 
   useEffect(() => {
     const code = captureReferralFromUrl();
@@ -137,20 +132,6 @@ const ReferralBanner: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-2 sm:px-6">
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm font-bold text-slate-700">Keep these handy before you start:</p>
-                <div role="tablist" aria-label="Account type" className="inline-flex rounded-lg bg-white p-1 shadow-sm ring-1 ring-slate-200">
-                  {TABS.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === t.id}
-                      onClick={() => { setTab(t.id); setPage(0); }}
-                      className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors sm:text-sm ${tab === t.id ? 'bg-amber-500 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
               </div>
               <p className="text-xs font-semibold text-slate-500" aria-live="polite">
                 {done} of {total} ready

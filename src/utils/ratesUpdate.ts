@@ -79,6 +79,7 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
   const service: PincodePriceSheet['service'] = [];
   const serviceZones = new Set<string>();
   const extrasNotes: string[] = [];
+  let noPincodeList = false; // a contract with zone prices but no pincode list: say so, but it is not a change by itself
   for (const sheet of sheets) {
     Object.assign(priceRate, chargePatch(sheet));
     // What the AI read beyond the plain boxes (min-or-% ROV, per-kg ODA, optional extras, terms, ex-origin limit): replaced as a whole.
@@ -88,6 +89,7 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
       if (sheet.extras.terms) extrasNotes.push('Terms (transit days, payment, liability) from your document');
       if (sheet.extras.originZones?.length) extrasNotes.push(`Quotes only from: ${sheet.extras.originZones.join(', ')}`);
     }
+    if (sheet.needsPincodes && !sheet.carrierZones) noPincodeList = true;
     if (sheet.carrierZones) {
       // The quote's own zones came with their pincodes: they are part of the update, like a pincode + price sheet.
       service.push(...sheet.service);
@@ -139,5 +141,8 @@ export function planRatesUpdate(current: { priceRate: Rate; zoneRates: Zones }, 
   // Stable order for the preview: charges first, then lanes.
   diff.sort((a, b) => Number(a.path.startsWith('zoneRates')) - Number(b.path.startsWith('zoneRates')));
   const coverage = { pincodes: service.length, zones: serviceZones.size };
-  return { priceRate, zoneRates, diff, skipped, service, coverage, extrasNotes, changed: diff.length > 0 || service.length > 0 || extrasNotes.length > 0 };
+  const notes = noPincodeList
+    ? [...extrasNotes, 'Your zone rates were not applied: this file has no pincode list. Upload it again together with your pincode list (which pincodes you deliver to, and which are ODA).']
+    : extrasNotes;
+  return { priceRate, zoneRates, diff, skipped, service, coverage, extrasNotes: notes, changed: diff.length > 0 || service.length > 0 || extrasNotes.length > 0 };
 }

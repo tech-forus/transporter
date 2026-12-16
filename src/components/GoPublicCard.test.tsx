@@ -28,7 +28,8 @@ beforeEach(() => {
   axiosGet.mockImplementation(((url: string) =>
     url.includes('/price/me/config') ? Promise.resolve(rates)
       : url.includes('/auth/me') ? Promise.resolve(me)
-        : get(url)) as any);
+        : url.includes('/vendor-referral/') ? Promise.resolve({ data: { data: [] } }) // the inviting shipper's name
+          : get(url)) as any);
 });
 
 describe('GoPublicCard — no rates yet', () => {

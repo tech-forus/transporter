@@ -4,12 +4,14 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Check, Globe, Hourglass, Lock, Users } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
+import { useInviterName } from '../hooks/useInviterName';
 import { useRateSetup } from '../hooks/useRateSetup';
+import GoPublicModal, { kycMissing } from './GoPublicModal';
 
 axios.defaults.withCredentials = true;
 
 // Marketing figure shown on the Go-public card (product decision). Not read from the DB.
-const WAITING_SHIPPERS_LABEL = '1000+';
+export const WAITING_SHIPPERS_LABEL = '1000+';
 
 export interface PublicStatus {
   eligible: boolean;
@@ -84,6 +86,8 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
   const { status, refresh } = usePublicStatus();
   const { needsSetup, setupPath } = useRateSetup();
   const [busy, setBusy] = useState(false);
+  const inviter = useInviterName();
+  const [modal, setModal] = useState(false);
 
   // Tell the transporter the moment the admin decides while this page is open.
   const prevVisibility = useRef<string | null>(null);
@@ -99,12 +103,9 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
 
   if (!status || !status.eligible) return null;
 
-  const go = async () => {
-    setBusy(true);
-    try { await requestGoPublic(); toast.success('Submitted for approval'); await refresh(); }
-    catch (e: any) { toast.error(e?.response?.data?.message || 'Could not submit.'); }
-    finally { setBusy(false); }
-  };
+  // Every "Go public" button opens the same modal: it checks KYC first and shows what shippers can and cannot see.
+  const go = () => setModal(true);
+  const dialog = modal && <GoPublicModal open onClose={() => setModal(false)} onDone={refresh} />;
   const withdraw = async () => {
     setBusy(true);
     try { await cancelGoPublicRequest(); toast.success('Request withdrawn'); await refresh(); }
@@ -120,6 +121,8 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
   const v = status.visibility;
   // The admin approves a public listing only after KYC is verified, so say so before they ask.
   const kycPending = !!status.kycStatus && status.kycStatus !== 'verified' && status.kycStatus !== 'exempt';
+  // Nothing to review yet: say "finish KYC", never "under review".
+  const noKyc = !!status.kycStatus && kycMissing(status.kycStatus);
   if (v === 'public') {
     return wrap(
       <>
@@ -131,7 +134,7 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
     const kycNote = pendingKycNote(status.kycStatus);
     const steps = [
       { label: 'Submitted', state: 'done' },
-      { label: 'Under review', state: 'now' },
+      { label: noKyc ? 'Do your KYC' : 'Under review', state: 'now' },
       { label: "You're public", state: 'next' },
     ] as const;
     if (wide) {
@@ -139,7 +142,7 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-slate-900 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white">
           <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-blue-600 text-white"><Hourglass size={18} /></span>
           <div className="min-w-[220px] flex-1">
-            <div className="text-sm font-black">Request submitted. Awaiting approval.</div>
+            <div className="text-sm font-black">{noKyc ? 'Request saved. Your KYC is not done.' : 'Request submitted. Awaiting approval.'}</div>
             <div className="text-xs text-slate-600 dark:text-[#a6c1db]">
               {kycNote.text}{kycNote.link && <> <Link to={kycNote.link} className="underline underline-offset-2">Open KYC</Link></>}
             </div>
@@ -162,8 +165,8 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-blue-600 text-white"><Hourglass size={18} /></span>
             <div>
-              <div className="text-base font-black leading-tight">Request submitted!</div>
-              <div className="text-sm text-slate-600 dark:text-[#a6c1db]"><b>Awaiting approval.</b> We're reviewing your profile.</div>
+              <div className="text-base font-black leading-tight">{noKyc ? 'Request saved' : 'Request submitted!'}</div>
+              <div className="text-sm text-slate-600 dark:text-[#a6c1db]">{noKyc ? <b>Your KYC is not done.</b> : <><b>Awaiting approval.</b> We're reviewing your profile.</>}</div>
             </div>
           </div>
           <ol className="mt-4 flex items-center">
@@ -193,9 +196,7 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
     const text = v === 'rejected'
       ? `Your last request wasn't approved${status.rejectionReason ? `: ${status.rejectionReason}` : ''}. Update your info and try again.`
       : needsSetup
-        ? 'Private: only your inviting shipper sees you. Add rates so every shipper can book you.'
-        : kycPending
-          ? 'Private: only your inviting shipper sees you. Request to go public now; we approve it once your KYC is verified.'
+        ? `Upload your rate contract with ${inviter || 'your shipper'} and your pincode list, so you can start receiving bookings from ${inviter || 'them'}.`
           : 'Private: only your inviting shipper sees you. Go public so every shipper can find and book you.';
     return (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 dark:border-[#1d3f5c] dark:bg-[#0d2438]">
@@ -207,10 +208,11 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
           ) : (
             <>
               <Link to="/profile/rates/edit" className="text-sm font-medium text-slate-600 hover:text-blue-700 dark:text-[#8fb0cf]">Review rates</Link>
-              <button onClick={go} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{kycPending ? 'Request to go public' : 'Go public'}</button>
+              <button onClick={go} className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700">Go public</button>
             </>
           )}
         </div>
+        {dialog}
       </div>
     );
   }
@@ -227,7 +229,7 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
             : needsSetup
               ? 'Add your rates first: shippers need prices to book you. After going public, every shipper can find and book you.'
               : kycPending
-                ? 'Today only your inviting shipper sees you. You can request to go public now; we approve it once your KYC is verified.'
+                ? 'Today only your inviting shipper sees you. Finish your KYC to go public.'
                 : 'Today only your inviting shipper sees you. After going public, every shipper can find and book you.'}
         </p>
         <div className="flex flex-none gap-2">
@@ -235,11 +237,12 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
             <Link to={setupPath} className="rounded-md bg-white px-3.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50">Set up rates</Link>
           ) : (
             <>
-              <button onClick={go} disabled={busy} className="rounded-md bg-white px-3.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60">{kycPending ? 'Request to go public' : 'Go public'}</button>
+              <button onClick={go} className="rounded-md bg-white px-3.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50">Go public</button>
               <Link to="/profile/rates/edit" className="rounded-md px-3.5 py-1 text-xs font-semibold text-white ring-1 ring-white/40 hover:bg-white/10">Review rates</Link>
             </>
           )}
         </div>
+        {dialog}
       </div>
     );
   }
@@ -276,11 +279,12 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
           </div>
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <button onClick={go} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60">{kycPending ? 'Request to go public' : 'Go public'}</button>
+            <button onClick={go} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Go public</button>
             <Link to="/profile/rates/edit" className="rounded-lg px-4 py-2 text-center text-sm font-semibold text-white ring-1 ring-white/40 hover:bg-white/10">Review rates</Link>
           </div>
         )}
       </div>
+      {dialog}
     </div>
   );
 };

@@ -180,3 +180,26 @@ html[data-accent] :is(.focus\:ring-amber-400\/40:focus, .focus\:ring-amber-400:f
 html[data-accent] :is(.focus\:border-amber-400:focus, .focus\:border-amber-500:focus) { border-color: var(--a500, #3b82f6); }
 html[data-accent] :is(.bg-amber-500, .bg-orange-500) { background-color: var(--a500, #3b82f6); }
 html[data-accent] .border-amber-500 { border-color: var(--a500, #3b82f6); }
+
+/* Dashboard demand map: pulsing origin pin, city label, dark-mode tiles */
+.fc-pulse { position: relative; display: block; width: 18px; height: 18px; }
+.fc-pulse i { position: absolute; inset: 0; border-radius: 9999px; background: var(--a600, #7c3aed); animation: fc-pulse 2s ease-out infinite; }
+.fc-pulse b { position: absolute; inset: 3px; border-radius: 9999px; background: var(--a600, #7c3aed); border: 2.5px solid #fff; box-shadow: 0 2px 8px rgba(15, 23, 42, .35); }
+@keyframes fc-pulse { from { transform: scale(.6); opacity: .5; } to { transform: scale(2.8); opacity: 0; } }
+.fc-demand-map { background: #e9eef4; }
+.fc-demand-map .fc-city-tip { background: #fff; color: #0f172a; border: 0; border-radius: 9999px; padding: 3px 10px; font-weight: 700; font-size: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, .2); }
+.fc-demand-map .fc-city-tip::before { display: none; }
+.fc-demand-map .leaflet-control-attribution { font-size: 10px; background: rgba(255, 255, 255, .7); border-radius: 8px; margin: 8px; }
+.dark .fc-demand-map { background: #0a1b2b; }
+.dark .fc-demand-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.7); }
+@media (prefers-reduced-motion: reduce) { .fc-pulse i { animation: none; opacity: .25; } }
+
+/* Quiet scrollbars: thin and translucent instead of the bright default track */
+* { scrollbar-width: thin; scrollbar-color: rgba(100, 116, 139, .35) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, .35); border-radius: 9999px; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, .6); }
+/* Calmer basemap so the purple radius and dots carry the page, not the orange OSM roads */
+.fc-demand-map .leaflet-tile-pane { filter: saturate(.55) brightness(1.04) contrast(.96); }
+.dark .fc-demand-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
