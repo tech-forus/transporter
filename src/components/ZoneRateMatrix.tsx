@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef, KeyboardEvent } from "react";
-import { SlidersHorizontal, Upload, Copy, Trash2, AlertCircle, CheckCircle2, X, Maximize2, Minimize2 } from "lucide-react";
+import { SlidersHorizontal, Upload, Copy, Trash2, AlertCircle, CheckCircle2, X, Maximize2, Minimize2, ChevronDown, Table2, Plus } from "lucide-react";
 import toast from "react-hot-toast";
 import { useModalIframePin } from "../hooks/useModalIframePin";
 
@@ -18,9 +18,17 @@ interface ZoneRateMatrixProps {
   subtitle?: React.ReactNode;
   // Zone the transporter picks up from. Its row is always shown, even while still empty.
   originZone?: string | null;
+  /** Lets the "rates start elsewhere" warning open the pickup pincode field. */
+  onChangePickup?: () => void;
 }
 
-export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, onRemoveZone, title, subtitle, originZone }: ZoneRateMatrixProps) {
+const MENU_ITEM = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50";
+
+export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, onRemoveZone, title, subtitle, originZone, onChangePickup }: ZoneRateMatrixProps) {
+  const [showGrid, setShowGrid] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mismatchOk, setMismatchOk] = useState(false);
+  const lastCardRow = useRef(-1);
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [pasteData, setPasteData] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -114,6 +122,17 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
     return rows.length > 0 ? rows : activeZoneIndices; // nothing entered and no pickup known yet: show all so there is something to type into
   }, [activeZoneIndices, zoneRates, confirmedRows, originIdx]);
   const hiddenRowIndices = useMemo(() => activeZoneIndices.filter(i => !activeRowIndices.includes(i)), [activeZoneIndices, activeRowIndices]);
+
+  // Most quotes price one starting zone: that is one list of destinations, not a grid. The grid stays one click away, and is used
+  // as soon as a second row holds a rate or the carrier adds one.
+  const dataRows = activeZoneIndices.filter(i => (zoneRates[i] || []).some(v => v > 0));
+  const cardRow = dataRows.length === 1 ? dataRows[0]
+    : dataRows.length === 0 ? (lastCardRow.current >= 0 && lastCardRow.current < zoneLabels.length ? lastCardRow.current : originIdx)
+    : -1;
+  lastCardRow.current = cardRow;
+  const cardView = cardRow >= 0 && !!zoneRates[cardRow] && !showGrid && !expanded && confirmedRows.size === 0;
+  const startsElsewhere = cardRow >= 0 && originIdx >= 0 && cardRow !== originIdx && dataRows.includes(cardRow) && !mismatchOk;
+  const standardZones = zoneLabels.every(z => /^(N|S|E|W|C|NE|X)\d$/.test(z));
 
   const handleKeyDown = (i: number, j: number, e: KeyboardEvent<HTMLInputElement>) => {
     let nextI = i;
@@ -295,80 +314,87 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
       className={expanded ? 'fixed inset-0 z-[60] bg-white dark:bg-[#08141f] p-4 sm:p-6 overflow-auto space-y-3' : 'space-y-2'}
       style={expanded ? expandedPin : undefined}
     >
-      {/* Heading + action buttons share one row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {title && (
-          <div className="flex items-center gap-2 min-w-0">
-            <SlidersHorizontal size={18} className="text-blue-600 flex-shrink-0" />
-            <h2 className="text-base font-semibold text-slate-800 flex-shrink-0">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500 truncate">{subtitle}</p>}
-          </div>
-        )}
-        {/* flex-shrink-0 here forbade the browser from ever compressing this
-            group below its natural (every button on one row) width, so
-            flex-wrap never actually got a chance to wrap anything — the row
-            just overflowed the card/screen instead, clipping "Copy All"/
-            "Clear All". Reported live 2026-09-22 with a screenshot, surfaced
-            by the new zone-upload feature making a 7-zone "Show all 7
-            zones" button (long text) reachable more often. min-w-0 lets it
-            actually shrink to the available width so flex-wrap can do its
-            job. */}
-        <div className="flex flex-wrap gap-1.5 min-w-0 ml-auto">
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-slate-50 text-slate-600 rounded-lg font-medium hover:bg-slate-100 transition"
-            title={expanded ? 'Close full page (Esc)' : 'Open full page'}
-          >
-            {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            {expanded ? 'Close' : 'Expand'}
-          </button>
-          {hiddenRowIndices.length > 0 && (
-            <select
-              value=""
-              onChange={(e) => {
-                const i = Number(e.target.value);
-                if (Number.isNaN(i)) return;
-                setConfirmedRows(prev => new Set(prev).add(i));
-                setTimeout(() => inputRefs.current[i]?.find(el => el)?.focus(), 0);
-              }}
-              className="px-3 py-1.5 text-sm bg-slate-50 text-slate-600 rounded-lg font-medium hover:bg-slate-100 transition border-0 cursor-pointer"
-              aria-label="Also pick up from another zone"
-            >
-              <option value="">+ Also pick up from…</option>
-              {hiddenRowIndices.map(i => <option key={i} value={i}>{zoneLabels[i]}</option>)}
-            </select>
+      {/* Heading, one line about the zones, and every table action under one menu */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          {title && (
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal size={18} className="text-blue-600 flex-shrink-0" />
+              <h2 className="text-base font-semibold text-slate-800 dark:text-white">{title}</h2>
+            </div>
           )}
+          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+          <p className="mt-0.5 text-xs text-slate-500">
+            {standardZones
+              ? "Standard FreightCompare zones. Your contract's zones are matched to them, so shippers see your correct price."
+              : "Your quote's own zones. Every pincode is priced by them, so shippers see your correct price."}
+          </p>
+        </div>
+        <div className="relative flex-shrink-0">
           <button
             type="button"
-            onClick={() => setShowBulkPaste(!showBulkPaste)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg font-medium transition ${
-              showBulkPaste
-                ? 'bg-blue-600 text-white'
-                : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
-            }`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(o => !o)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            <Upload size={14} />
-            Bulk Paste
+            Actions <ChevronDown size={14} />
           </button>
-          <button
-            type="button"
-            onClick={copyRatesToClipboard}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-slate-50 text-slate-600 rounded-lg font-medium hover:bg-slate-100 transition"
-          >
-            <Copy size={14} />
-            Copy All
-          </button>
-          <button
-            type="button"
-            onClick={clearAllRates}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-red-50 text-red-600 rounded-lg font-medium hover:bg-red-100 transition"
-          >
-            <Trash2 size={14} />
-            Clear All
-          </button>
+          {menuOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
+              <div role="menu" className="absolute right-0 z-40 mt-1 w-56 rounded-lg border border-slate-200 bg-white py-1 shadow-lg" onClick={() => setMenuOpen(false)}>
+                {(cardView || (showGrid && cardRow >= 0)) && (
+                  <button type="button" role="menuitem" onClick={() => setShowGrid(g => !g)} className={MENU_ITEM}>
+                    <Table2 size={14} /> {showGrid ? 'Show simple list' : 'Show full table'}
+                  </button>
+                )}
+                <button type="button" role="menuitem" onClick={() => setExpanded(!expanded)} className={MENU_ITEM}>
+                  {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />} {expanded ? 'Close full page' : 'Full page'}
+                </button>
+                <button type="button" role="menuitem" onClick={() => setShowBulkPaste(true)} className={MENU_ITEM}>
+                  <Upload size={14} /> Bulk paste from Excel
+                </button>
+                <button type="button" role="menuitem" onClick={copyRatesToClipboard} className={MENU_ITEM}>
+                  <Copy size={14} /> Copy all rates
+                </button>
+                <button type="button" role="menuitem" onClick={clearAllRates} className={MENU_ITEM}>
+                  <Trash2 size={14} /> Clear all rates
+                </button>
+                {(cardView ? activeZoneIndices.filter(i => i !== cardRow) : hiddenRowIndices).length > 0 && (
+                  <div className="mt-1 border-t border-slate-100 px-3 pt-2 pb-1" onClick={e => e.stopPropagation()}>
+                    <label className="flex items-center gap-1.5 text-xs text-slate-500"><Plus size={12} /> Also pick up from</label>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const i = Number(e.target.value);
+                        if (e.target.value === '' || Number.isNaN(i)) return;
+                        setConfirmedRows(prev => new Set(prev).add(i));
+                        setMenuOpen(false);
+                        setTimeout(() => inputRefs.current[i]?.find(el => el)?.focus(), 0);
+                      }}
+                      className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-sm"
+                      aria-label="Also pick up from another zone"
+                    >
+                      <option value="">Choose a zone…</option>
+                      {(cardView ? activeZoneIndices.filter(i => i !== cardRow) : hiddenRowIndices).map(i => <option key={i} value={i}>{zoneLabels[i]}</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
+
+      {startsElsewhere && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <AlertCircle size={15} className="flex-shrink-0" />
+          <span>Your rates start from <b>{zoneLabels[cardRow]}</b> but your pickup pincode is in <b>{originZone}</b>. Do you pick up from {zoneLabels[cardRow]}?</span>
+          <button type="button" onClick={() => setMismatchOk(true)} className="font-semibold underline">Yes</button>
+          {onChangePickup && <button type="button" onClick={onChangePickup} className="font-semibold underline">Change pincode</button>}
+        </div>
+      )}
 
       {/* Bulk Paste popup — anchored near the top of the viewport, capped to
           what the screen can show, with its own scroll so it never grows the
@@ -531,6 +557,38 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
         </div>
       )}
 
+      {cardView ? (
+        <div>
+          <p className="mb-2 text-sm text-slate-700 dark:text-white">From <b>{zoneLabels[cardRow]}</b> to each zone, ₹ per kg</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+            {activeZoneIndices.map(j => {
+              const val = zoneRates[cardRow][j];
+              return (
+                <label key={zoneLabels[j]} className={`block rounded-lg border px-2.5 py-1.5 focus-within:border-blue-500 ${val ? 'border-slate-200 bg-white' : 'border-dashed border-slate-200 bg-slate-50'}`}>
+                  <span className="block truncate text-xs font-semibold text-slate-500" title={zoneLabels[j]}>{zoneLabels[j]}</span>
+                  <input
+                    ref={el => {
+                      if (!inputRefs.current[cardRow]) inputRefs.current[cardRow] = [];
+                      inputRefs.current[cardRow][j] = el;
+                    }}
+                    aria-label={`Rate from ${zoneLabels[cardRow]} to ${zoneLabels[j]}`}
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={CELL_MAX}
+                    placeholder="—"
+                    value={val || ''}
+                    onChange={(e) => handleCellChange(cardRow, j, e.target.valueAsNumber || 0)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full bg-transparent text-lg font-semibold text-slate-800 focus:outline-none"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <>
       <p className="mb-1.5 text-[12px] text-slate-500">
         Each <b>row</b> is where you pick up from. Each <b>column</b> is where you deliver to. Type the rate in <b>₹ per kg</b>.
       </p>
@@ -627,6 +685,8 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </div>
   );
 }
