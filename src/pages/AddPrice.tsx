@@ -50,7 +50,7 @@ import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
 import ReviewDecisionsModal from "../components/ReviewDecisionsModal";
 import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
-import { Upload, X, CheckCircle2, Undo2, Info } from "lucide-react";
+import { Upload, X, CheckCircle2, Undo2 } from "lucide-react";
 import OdaPicker, { readOda, writeOda, odaSummary } from "../components/OdaPicker";
 import ChargeSentenceInput from "../components/ChargeSentenceInput";
 
@@ -406,6 +406,7 @@ export default function AddPrice() {
   // Restored from the draft so a leave-and-return (or a reload) keeps the service area that was picked; cleared on Save.
   const [zonePincodeData, setZonePincodeData] = useState<ZonePincodeEntry[]>(() => loadZonePincodes() as ZonePincodeEntry[]);
   const [zoneRates, setZoneRates] = useState<number[][]>([]);
+  const [pickupEditSignal, setPickupEditSignal] = useState(0);
   const [loading, setLoading] = useState(false);
   // Synchronous guard against a double-submit race: a fast double-click/
   // double-Enter can fire handleSubmit twice before React re-renders the
@@ -1918,7 +1919,8 @@ export default function AddPrice() {
         {/* How to fill the rates: two equal choices, always visible (the separate upload screen is skipped whenever a
             rates draft already exists on this device, so on its own it could flash and vanish). */}
         {isReturningTransporter && (
-          <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="How do you want to add your rates?">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-[#1d3f5c] dark:bg-[#0d2438]" role="radiogroup" aria-label="How do you want to add your rates?">
             {([
               { key: 'ai', on: wasAiPrefilled && !manualPicked, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: `Upload your rate contract${wShipper} (PDF, Excel or photo). We read the charges and zones.`, onClick: () => { setManualPicked(false); openUploadScreen(); } },
               { key: 'manual', on: !wasAiPrefilled || manualPicked, icon: <FileText size={16} />, title: 'Enter manually', text: 'Type your charges and pick the areas you serve.', onClick: () => {
@@ -1934,18 +1936,17 @@ export default function AddPrice() {
                 type="button"
                 role="radio"
                 aria-checked={o.on}
+                title={o.text}
                 onClick={o.onClick}
-                className={`flex items-start gap-3 rounded-xl border px-4 py-2.5 text-left transition-colors ${o.on ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500 dark:bg-blue-900/20' : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/40 dark:border-[#1d3f5c] dark:bg-[#0d2438]'}`}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${o.on ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-blue-50 dark:text-white'}`}
               >
-                <span className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${o.on ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-600 dark:bg-blue-900/30'}`}>{o.icon}</span>
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-white">
-                    {o.title}{o.on && <CheckCircle2 size={14} className="text-blue-600" />}
-                  </span>
-                  <span className="block text-xs text-slate-500 dark:text-[#8fb0cf]">{o.text}</span>
-                </span>
+                {o.icon}{o.title}
               </button>
             ))}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">
+              {wasAiPrefilled && !manualPicked ? `Upload your rate contract${wShipper} (PDF, Excel or photo). We read the charges and zones.` : 'Type your charges and pick the areas you serve.'}
+            </p>
           </div>
         )}
 
@@ -2154,13 +2155,6 @@ export default function AddPrice() {
                 </Card>
               ) : (
                 <Card>
-                  <div className="mb-3 flex items-start gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/30 px-3 py-2 text-xs text-slate-700 dark:text-[#cfe0f1]">
-                    <Info size={14} className="mt-0.5 shrink-0 text-blue-600" />
-                    <p>
-                      <strong>These are FreightCompare's standard zones</strong> (N1, S1, W2…). Your own zone names from the contract are matched to them for you —
-                      don't worry, shippers always see your price calculated correctly. Fill the rows you pick up from; you can fix any cell.
-                    </p>
-                  </div>
                   <ZoneRateMatrix
                     zoneLabels={zoneLabels}
                     zoneRates={zoneRates}
@@ -2168,7 +2162,7 @@ export default function AddPrice() {
                     onRemoveZone={handleRemoveZone}
                     originZone={pickupZone}
                     title="Zone-to-Zone Rates"
-                    subtitle={<>Per-kilogram rate between each zone — use <strong>Bulk Paste</strong> to import from Excel.</>}
+                    onChangePickup={() => setPickupEditSignal(n => n + 1)}
                   />
                   <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
                   <PickupReachCard
@@ -2178,12 +2172,9 @@ export default function AddPrice() {
                     onPickupZonesChange={z => setPriceRate(p => ({ ...p, originZones: z.length ? z : undefined } as PriceRate))}
                     pincodeCount={zonePincodeData.length}
                     odaCount={zonePincodeData.filter(e => e.isOda).length}
+                    onEditZones={openZonePicker}
+                    editSignal={pickupEditSignal}
                   />
-                  <div className="mb-2 flex justify-end">
-                    <button type="button" onClick={openZonePicker} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700">
-                      <MapPin size={13} /> Edit service zones
-                    </button>
-                  </div>
                 </Card>
               )}
             </motion.div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MapPin } from 'lucide-react';
 
 export interface PickupChoice { pincode: string; radiusKm: number }
@@ -17,16 +17,26 @@ interface Props {
   onPickupZonesChange: (zones: string[]) => void;
   pincodeCount: number;
   odaCount: number;
+  onEditZones: () => void;
+  /** Bumped by the parent to open the pincode field and scroll to it. */
+  editSignal?: number;
 }
 
 // One question instead of re-asking for an address: "do you pick up from the pincode we already have?", then the standard
 // areas: zones picked up from (priceRate.originZones, which the calculator honours) and the zones delivered to.
-const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone, zones, pickupZones, onPickupZonesChange, pincodeCount, odaCount }) => {
+const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zone, zones, pickupZones, onPickupZonesChange, pincodeCount, odaCount, onEditZones, editSignal }) => {
+  const root = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [customising, setCustomising] = useState(false);
+  useEffect(() => {
+    if (!editSignal) return;
+    setEditing(true);
+    root.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [editSignal]);
   const pin = value.pincode || addressPincode || '';
   const sameAsAddress = !!addressPincode && pin === addressPincode;
   const all = pickupZones.length === 0 || zones.every(z => pickupZones.includes(z));
+  const picked = zones.filter(z => pickupZones.includes(z));
   // Every zone on = no limit (saved as empty); never let the last zone go off.
   const toggle = (z: string) => {
     const cur = all ? zones : zones.filter(x => pickupZones.includes(x));
@@ -36,7 +46,7 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
   };
 
   return (
-    <div className="mt-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] p-3 sm:p-4 space-y-3">
+    <div ref={root} className="mt-4 rounded-xl border border-slate-200 dark:border-[#1d3f5c] p-3 sm:p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <MapPin size={16} className="text-blue-600 shrink-0" />
         {editing || !pin ? (
@@ -89,18 +99,16 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
 
       {zones.length > 0 && (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-slate-700 dark:text-white">
-              <span className="font-semibold">Pick up from:</span>{' '}
-              {all ? `all ${zones.length} zones` : `${zones.filter(z => pickupZones.includes(z)).length} of ${zones.length} zones`}
-            </p>
-            {all && !customising && (
-              <button type="button" onClick={() => setCustomising(true)} className="text-xs font-bold text-blue-600 hover:text-blue-800">Choose zones</button>
-            )}
-          </div>
-          {(!all || customising) && (
+          <p className="text-sm text-slate-700 dark:text-white">
+            <span className="font-semibold">Pick up from:</span>{' '}
+            {all ? `all ${zones.length} zones` : picked.length <= 3 ? picked.join(', ') : `${picked.length} of ${zones.length} zones`}
+            <button type="button" onClick={() => setCustomising(v => !v)} className="ml-2 text-xs font-bold text-blue-600 hover:text-blue-800">
+              {customising ? 'Done' : 'Change'}
+            </button>
+          </p>
+          {customising && (
             <>
-              <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tap a zone to switch it off. Shippers in a switched-off zone will not get your quote.</p>
+              <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tap a zone to switch it on or off. Shippers in a switched-off zone will not get your quote.</p>
               <div className="flex flex-wrap gap-1.5">
                 {zones.map(z => {
                   const on = all || pickupZones.includes(z);
@@ -123,6 +131,7 @@ const PickupReachCard: React.FC<Props> = ({ addressPincode, value, onChange, zon
             <span className="font-semibold">Deliver to:</span>{' '}
             all {zones.length} zone{zones.length === 1 ? '' : 's'}, {pincodeCount.toLocaleString()} pincodes
             {odaCount > 0 ? <span className="text-slate-500 dark:text-[#8fb0cf]"> · {odaCount.toLocaleString()} are ODA (out of delivery area), charged extra</span> : null}
+            <button type="button" onClick={onEditZones} className="ml-2 text-xs font-bold text-blue-600 hover:text-blue-800">Edit service zones</button>
           </p>
         </div>
       )}
