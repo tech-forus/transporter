@@ -42,11 +42,31 @@ describe('KycWizardCard — opening list', () => {
 });
 
 describe('KycWizardCard — which steps are shown', () => {
-  it('a brand-new account still goes through all 5 steps', async () => {
-    reply({}, { kycStatus: 'not_started' });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByText('Step 1 of 5')).toBeTruthy();
+  it('a brand-new sole proprietor gets 7 steps, with the business papers before the optional RC / DL', async () => {
+    reply({}, { kycStatus: 'not_started', needs: { pan: false, coi: false } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('Keep these ready')).toBeTruthy();
+    expect(screen.getByText('Required')).toBeTruthy();
+    expect(screen.getByText('Optional')).toBeTruthy();
+    expect(screen.getByText('Cancelled Cheque')).toBeTruthy();
+    expect(screen.queryByText('PAN Card')).toBeNull();
+    fireEvent.click(screen.getByText('Start'));
+    expect(await screen.findByText('Step 1 of 7')).toBeTruthy();
     expect(screen.getByText('Complete Your KYC')).toBeTruthy();
+  });
+
+  it('a private limited company is also asked for PAN and the certificate of incorporation (9 steps)', async () => {
+    reply({}, { kycStatus: 'not_started', needs: { pan: true, coi: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('PAN Card')).toBeTruthy();
+    fireEvent.click(screen.getByText('Start'));
+    expect(await screen.findByText('Step 1 of 9')).toBeTruthy();
+  });
+
+  it('an account that was already submitted is not asked for the new business papers again', async () => {
+    reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') }, { needs: { pan: true, coi: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('Step 1 of 1')).toBeTruthy();
   });
 
   it('only the rejected document is asked for again, as a single step', async () => {
@@ -76,14 +96,14 @@ describe('KycWizardCard — which steps are shown', () => {
     pick(png());
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Step 2 of 2')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Vehicle RC' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Vehicle RC (OPTIONAL)' })).toBeTruthy();
   });
 
   it('an optional paper (RC / DL) that was never uploaded is NOT asked for again; only the rejected one is', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: null, driverDl: doc('rejected', 'C') });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByRole('heading', { name: 'Driver DL' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Vehicle RC' })).toBeNull();
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByRole('heading', { name: 'Driver DL (OPTIONAL)' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Vehicle RC (OPTIONAL)' })).toBeNull();
   });
 
   it('the heading says what is going on when only some documents are needed', async () => {
@@ -98,8 +118,8 @@ describe('KycWizardCard — no blank fields on a re-upload', () => {
   it('re-uploading a rejected RC starts with the vehicle number and type already on file', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') },
       { vehicle: { vehicleNumber: 'GJ11Z7777', vehicleType: 'Open Truck' } });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    await screen.findByRole('heading', { name: 'Vehicle RC' });
+    render(<KycWizardCard onComplete={() => {}} />);
+    await screen.findByRole('heading', { name: 'Vehicle RC (OPTIONAL)' });
     expect((screen.getByPlaceholderText(/GJ 11 Z 7777/i) as HTMLInputElement).value).toBe('GJ 11 Z 7777');
     expect((screen.getByPlaceholderText(/vehicle type/i) as HTMLInputElement).value).toBe('Open Truck');
   });
@@ -107,8 +127,8 @@ describe('KycWizardCard — no blank fields on a re-upload', () => {
   it('re-uploading a rejected DL starts with the driver name and phone already on file', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('rejected', 'Blurry') },
       { driver: { name: 'Rahul', phone: '9354675979' } });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    await screen.findByRole('heading', { name: 'Driver DL' });
+    render(<KycWizardCard onComplete={() => {}} />);
+    await screen.findByRole('heading', { name: 'Driver DL (OPTIONAL)' });
     expect((screen.getByPlaceholderText(/driver name/i) as HTMLInputElement).value).toBe('Rahul');
     expect((screen.getByPlaceholderText(/driver phone/i) as HTMLInputElement).value).toBe('9354675979');
   });
@@ -132,8 +152,8 @@ describe('KycWizardCard — what is submitted', () => {
   it('a rejected RC is submitted together with its vehicle number', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') },
       { vehicle: { vehicleNumber: 'GJ11Z7777', vehicleType: '' } });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    await screen.findByRole('heading', { name: 'Vehicle RC' });
+    render(<KycWizardCard onComplete={() => {}} />);
+    await screen.findByRole('heading', { name: 'Vehicle RC (OPTIONAL)' });
     pick(png());
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
@@ -154,29 +174,29 @@ describe('KycWizardCard — what is submitted', () => {
   });
 });
 
-describe('KycWizardCard — business papers', () => {
-  const rest = { aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('verified') };
-  const required = { cancelledCheque: true, gstCertificate: true, addressProof: true, coi: false };
-
-  it('asks for them on one step, blocks until the required ones are picked, and sends them', async () => {
-    reply(rest, { required });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByRole('heading', { name: 'Business Papers' })).toBeTruthy();
-    expect(screen.getByText('Step 1 of 1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(post).not.toHaveBeenCalled();
-    for (const name of ['Cancelled cheque', 'GST certificate', 'Rent or ownership proof']) {
-      fireEvent.change(screen.getByLabelText(name), { target: { files: [png()] } });
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    await waitFor(() => expect(post).toHaveBeenCalled());
-    const sent = post.mock.calls[0][1] as FormData;
-    expect([...sent.keys()]).toEqual(['cancelledCheque', 'gstCertificate', 'addressProof']);
+describe('KycWizardCard — optional steps', () => {
+  it('the vehicle step is marked (OPTIONAL) and its button says Skip until something is entered', async () => {
+    reply({ aadhaar: doc('verified'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'Blurry'), driverDl: doc('verified') });
+    render(<KycWizardCard onComplete={() => {}} />);
+    await screen.findByRole('heading', { name: 'Vehicle RC (OPTIONAL)' });
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/GJ 11 Z 7777/i), { target: { value: 'GJ11Z7777' } });
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
   });
+});
 
-  it('a brand-new account gets 6 steps', async () => {
-    reply({}, { kycStatus: 'not_started', required });
-    await open(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByText('Step 1 of 6')).toBeTruthy();
+describe('KycWizardCard — load type and GST certificate', () => {
+  it('asks part load / full truck first, needs a pick, and lists the GST certificate', async () => {
+    reply({}, { kycStatus: 'not_started', needs: { pan: true, coi: false, gst: true, loadType: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    expect(await screen.findByText('GST Certificate')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(screen.getByRole('heading', { name: 'What loads do you carry?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Step 1 of/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Full truck/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Step 2 of/)).toBeTruthy();
   });
 });

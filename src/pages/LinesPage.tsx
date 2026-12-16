@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Loader2, Plus, Truck } from 'lucide-react';
+import { Loader2, Plus, Truck, X } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 import { type Line } from '../components/lines/LineCard';
 import LinesTable from '../components/lines/LinesTable';
@@ -86,11 +86,22 @@ export default function LinesPage() {
         </div>
         {/* Filled only while there is no courier yet: then adding one IS the next step. Otherwise it must not compete. */}
         <button type="button" onClick={() => setAdding((a) => !a)}
-          className={lines.length === 0 ? 'inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white'
+          className={lines.length === 0 && !adding ?'inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white'
             : 'inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-[#1d3f5c] bg-white dark:bg-transparent px-4 py-2 text-xs font-bold text-slate-700 dark:text-white hover:bg-slate-50'}>
-          <Plus size={14} /> {adding ? 'Close' : 'Add courier'}
+          {adding ? <X size={14} /> : <Plus size={14} />} {adding ? 'Cancel' : 'Add courier'}
         </button>
       </div>
+
+      {/* What to do, in order. Only the current step is highlighted. */}
+      <ol aria-label="Setup steps" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-slate-500">
+        {['Add courier', 'Set pincodes', 'Set rates', 'Finish KYC'].map((s, i) => (
+          <li key={s} className="flex items-center gap-2">
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${i === (lines.length === 0 ? 0 : 1) ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}`}>{i + 1}</span>
+            <span className={i === (lines.length === 0 ? 0 : 1) ? 'text-slate-900' : ''}>{s}</span>
+            {i < 3 && <span aria-hidden="true" className="text-slate-300">›</span>}
+          </li>
+        ))}
+      </ol>
 
       {/* Bookings are on the Dashboard; this screen only needs each courier's open-booking count for its table. */}
       <OrgDashboard silent onOpenByLine={setOpenByLine} />
@@ -115,6 +126,7 @@ export default function LinesPage() {
             </label>
             <label className="text-xs font-bold text-slate-600 dark:text-[#8fb0cf]">Login email for this courier
               <input id="line-email" type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="delhivery@yourcompany.in" required />
+              <span className="mt-1 block text-[11px] font-normal text-slate-500">This courier gets its own login with this e-mail.</span>
             </label>
             <button disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"><Plus size={14} /> Create courier</button>
           </form>

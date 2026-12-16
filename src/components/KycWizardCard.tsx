@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Loader2, Upload, CheckCircle2, X, FileText, XCircle } from 'lucide-react';
+import { Loader2, Upload, CheckCircle2, X, FileText, XCircle, Package, Truck } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 import LiveSelfieCapture from './LiveSelfieCapture';
 import { needsShrink, shrinkImage } from '../lib/shrinkImage';
@@ -61,7 +61,14 @@ interface KycStatusResponse {
   driver?: { name: string; phone: string } | null;
   // An aggregator organisation: vehicle RC and driver DL are optional for it.
   aggregator?: boolean;
+  // Business papers the company name calls for (PAN for private limited, COI for any company).
+  needs?: { pan: boolean; coi: boolean; gst?: boolean; loadType?: boolean };
   documents: {
+    pan?: SingleDocStatus;
+    cancelledCheque?: SingleDocStatus;
+    gstCertificate?: SingleDocStatus;
+    coi?: SingleDocStatus;
+    premisesProof?: SingleDocStatus;
     aadhaar: SingleDocStatus;
     selfie: SingleDocStatus;
     businessPhotos: PhotoGroupStatus;
@@ -72,54 +79,50 @@ interface KycStatusResponse {
   required?: Record<PaperKey, boolean>;
 }
 
-type PaperKey = 'cancelledCheque' | 'gstCertificate' | 'addressProof' | 'coi';
-type SingleFileKey = 'aadhaar' | 'selfie' | 'vehicleRc' | 'driverDl' | PaperKey;
-
-const PAPERS: { key: PaperKey; title: string; hint: string }[] = [
-  { key: 'cancelledCheque', title: 'Cancelled cheque', hint: 'Photo of a cheque marked "cancelled"' },
-  { key: 'gstCertificate', title: 'GST certificate', hint: 'Your GST registration certificate' },
-  { key: 'addressProof', title: 'Rent or ownership proof', hint: 'Rent agreement or property paper' },
-  { key: 'coi', title: 'COI', hint: 'Certificate of incorporation' },
-];
+type SingleFileKey = 'aadhaar' | 'pan' | 'selfie' | 'cancelledCheque' | 'gstCertificate' | 'coi' | 'premisesProof' | 'vehicleRc' | 'driverDl';
+const PAPER_KEYS: SingleFileKey[] = ['pan', 'cancelledCheque', 'gstCertificate', 'coi', 'premisesProof'];
 
 interface StepDef {
   optional?: boolean;
-  key: SingleFileKey | 'businessPhotos' | 'papers';
+  key: SingleFileKey | 'businessPhotos' | 'loadType';
   title: string;
   description: string;
 }
 
 const STEPS: StepDef[] = [
+  { key: 'loadType', title: 'What loads do you carry?', description: 'Pick one or both.' },
   { key: 'aadhaar', title: 'Aadhaar Card', description: "Upload the company representative's Aadhaar card." },
-  { key: 'selfie', title: 'Live Selfie', description: "Take a live selfie of the same person right now, for identity verification against the Aadhaar card — this must be captured live, not uploaded from your gallery." },
-  { key: 'businessPhotos', title: 'Business Location Photos', description: `Upload at least ${MIN_BUSINESS_PHOTOS} photos of your office/warehouse from different angles — camera capture or file upload, either is fine.` },
-  { key: 'papers', title: 'Business Papers', description: 'One photo or PDF of each.' },
-  { key: 'vehicleRc', title: 'Vehicle RC', description: 'Registration Certificate of one vehicle. You can add more vehicles later from your profile.' },
-  { key: 'driverDl', title: 'Driver DL', description: "One driver's license. You can add more drivers later from your profile." },
+  { key: 'pan', title: 'PAN Card', description: 'Upload the PAN card of the company (or of the owner, for a proprietorship).' },
+  { key: 'selfie', title: 'Live Selfie', description: 'Take a selfie now. We match it to your Aadhaar. Gallery photos are not accepted.' },
+  { key: 'businessPhotos', title: 'Business Location Photos', description: `Add at least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse, from different angles.` },
+  { key: 'cancelledCheque', title: 'Cancelled Cheque', description: 'A cancelled cheque of your business bank account, with the account holder name printed on it.' },
+  { key: 'gstCertificate', title: 'GST Certificate', description: 'Your GST registration certificate.' },
+  { key: 'coi', title: 'Certificate of Incorporation', description: 'The COI issued by the Registrar of Companies.' },
+  { key: 'premisesProof', title: 'Rent Agreement or Ownership Proof', description: 'Rent agreement for your office or warehouse, or its ownership certificate or property tax receipt.' },
+  { key: 'vehicleRc', title: 'Vehicle RC', description: 'RC of one vehicle. You can add more later from your profile.' },
+  { key: 'driverDl', title: 'Driver DL', description: "One driver's licence. You can add more later from your profile." },
 ];
 
-// One-line "what to have ready" for the opening list.
-const KYC_HINT: Partial<Record<StepDef['key'], string>> = {
-  aadhaar: "Photo or PDF of the company representative's card",
-  selfie: 'Taken live with your camera, not from the gallery',
-  businessPhotos: `At least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse`,
-  papers: 'Cheque, GST certificate, rent or ownership proof, COI',
-  vehicleRc: 'Registration certificate of one vehicle, if you have one',
-  driverDl: 'Licence of one driver, if you have one',
-};
+// Until the status loads: these steps are asked only when the server says so, so they are not in the default list.
+const DEFAULT_STEPS = STEPS.filter((s) => !['loadType', 'pan', 'gstCertificate', 'coi'].includes(s.key));
 
-// An aggregator sells through couriers: it gives ID, selfie and premises photos; the vehicle and driver papers are optional
+const LOAD_TYPES = [
+  { key: 'ptl', title: 'Part load (PTL)', text: 'Many customers share one truck. Price is per kg.', Icon: Package },
+  { key: 'ftl', title: 'Full truck (FTL)', text: 'One customer takes the whole truck. Price is per trip.', Icon: Truck },
+];
+
+// An aggregator sells through couriers: the vehicle and driver papers are optional for it
 // (the courier can also add them on each booking).
 const forAggregator = (s: StepDef): StepDef =>
-  s.key === 'aadhaar' ? { ...s, title: 'Aadhaar or PAN card', description: 'Upload the Aadhaar card or PAN card of the company representative.' }
-  : s.key === 'vehicleRc' ? { ...s, optional: true, title: 'Vehicle RC (optional)', description: 'Only if you own a vehicle. Otherwise skip: the courier can add vehicle details on each booking.' }
-  : s.key === 'driverDl' ? { ...s, optional: true, title: 'Driver DL (optional)', description: 'Only if you have a driver. Otherwise skip: the courier can add driver details on each booking.' }
+  s.key === 'loadType' ? { ...s, title: 'What loads do your couriers carry?' }
+  : s.key === 'vehicleRc' ? { ...s, optional: true, description: 'Only if you own a vehicle. The courier can add it on each booking.' }
+  : s.key === 'driverDl' ? { ...s, optional: true, description: 'Only if you have a driver. The courier can add one on each booking.' }
   : s;
 
 // Every account: the vehicle and driver papers are optional (a carrier can add them later from the profile).
 const forBusiness = (s: StepDef): StepDef =>
-  s.key === 'vehicleRc' ? { ...s, optional: true, description: 'Optional: registration certificate of one vehicle, if you have one. You can add vehicles later from your profile.' }
-  : s.key === 'driverDl' ? { ...s, optional: true, description: "Optional: one driver's license, if you have one. You can add drivers later from your profile." }
+  s.key === 'vehicleRc' ? { ...s, optional: true, description: 'RC of one vehicle, if you have one. You can add more later from your profile.' }
+  : s.key === 'driverDl' ? { ...s, optional: true, description: "One driver's licence, if you have one. You can add more later from your profile." }
   : s;
 
 const validateFile =(file: File): string | null => {
@@ -154,7 +157,7 @@ function AadhaarPreview({ file }: { file: File }) {
         </div>
       )}
       <p className="text-xs text-slate-500">
-        This is the Aadhaar card you just submitted — make sure your face in the selfie matches this person.
+        Your face must match this Aadhaar.
       </p>
     </div>
   );
@@ -168,14 +171,20 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [intro, setIntro] = useState(true); // first screen: the list of documents, so nobody is surprised at step 4
   // Only the documents that need attention (missing or rejected). A brand-new account needs all five.
-  const [steps, setSteps] = useState<StepDef[]>(() => STEPS.filter((s) => s.key !== 'papers'));
-  const [baseSteps, setBaseSteps] = useState<StepDef[]>(() => STEPS.filter((s) => s.key !== 'papers'));
-  const [papers, setPapers] = useState<PaperKey[]>([]); // the business papers to ask for in this round
+  const [steps, setSteps] = useState<StepDef[]>(DEFAULT_STEPS);
+  const [baseSteps, setBaseSteps] = useState<StepDef[]>(DEFAULT_STEPS);
   const [loadingStatus, setLoadingStatus] = useState(true);
+  // A first-time submitter sees the checklist of papers before the first step.
+  const [started, setStarted] = useState(false);
   const [priorStatus, setPriorStatus] = useState<KycStatusResponse | null>(null);
   const [singleFiles, setSingleFiles] = useState<Record<SingleFileKey, File | null>>({
     aadhaar: null,
+    pan: null,
     selfie: null,
+    cancelledCheque: null,
+    gstCertificate: null,
+    coi: null,
+    premisesProof: null,
     vehicleRc: null,
     driverDl: null,
     cancelledCheque: null,
@@ -184,6 +193,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     coi: null,
   });
   const [businessPhotos, setBusinessPhotos] = useState<File[]>([]);
+  const [loads, setLoads] = useState<string[]>([]);
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [vehicleType, setVehicleType] = useState('');
   const [driverName, setDriverName] = useState('');
@@ -197,15 +207,23 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       .get<{ success: boolean } & KycStatusResponse>(`${API_BASE_URL}/api/transporter/kyc/status`)
       .then(({ data }) => {
         setPriorStatus(data);
-        const base = STEPS.map(data.aggregator ? forAggregator : forBusiness).filter((s) => s.key !== 'papers' || !!data.required);
+        const base = STEPS
+          .filter((s) => {
+            const flag = ({ loadType: 'loadType', pan: 'pan', gstCertificate: 'gst', coi: 'coi' } as const)[s.key as 'pan'];
+            return flag ? !!data.needs?.[flag] : true;
+          })
+          .map(data.aggregator ? forAggregator : forBusiness);
         setBaseSteps(base);
-        // Optional papers are asked for only while nothing at all was submitted yet.
-        const submittedBefore = Object.values(data.documents || {}).some((d: any) => d && d.status);
-        const ask = (doc: SingleDocStatus | PhotoGroupStatus | undefined, optional?: boolean) =>
-          doc?.status === 'rejected' || (!doc && !(optional && submittedBefore));
-        const askPapers = data.required ? PAPERS.filter((p) => ask(data.documents?.[p.key], !data.required![p.key])).map((p) => p.key) : [];
-        setPapers(askPapers);
-        const needed = base.filter((s) => (s.key === 'papers' ? askPapers.length > 0 : ask(data.documents?.[s.key], s.optional)));
+        const needed = base.filter((s) => {
+          // A question, not a paper: asked together with a first submission.
+          if (s.key === 'loadType') return !data.documents?.aadhaar;
+          const doc = data.documents?.[s.key];
+          if (doc?.status === 'rejected') return true;
+          // Optional papers are asked for only while nothing at all was submitted yet.
+          const submittedBefore = Object.values(data.documents || {}).some((d: any) => d && d.status);
+          // Optional papers, and the business papers added later, are asked only on a first submission.
+          return !doc && !((s.optional || PAPER_KEYS.includes(s.key as SingleFileKey)) && submittedBefore);
+        });
         if (needed.length > 0) setSteps(needed);
         setStepIndex(0);
         // Start from what is already on file instead of blank fields.
@@ -226,8 +244,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
 
   const step = steps[stepIndex];
   const partial = steps.length < baseSteps.length;
-  const toAsk = steps.reduce((n, st) => n + (st.key === 'papers' ? papers.length : 1), 0);
-  const priorDoc = step.key === 'papers' ? null : priorStatus?.documents[step.key] ?? null;
+  const priorDoc = step.key === 'loadType' ? null : priorStatus?.documents[step.key] ?? null;
   const rejectedReason = priorDoc?.status === 'rejected' ? priorDoc.rejectionReason : null;
   const alreadyVerified = priorDoc?.status === 'verified';
 
@@ -267,10 +284,9 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   };
 
   const canAdvance = (): boolean => {
-    if (step.key === 'papers') {
-      const gap = PAPERS.find((p) => papers.includes(p.key) && priorStatus?.required?.[p.key] && !singleFiles[p.key]);
-      if (gap) toast.error(`Please upload the ${gap.title === 'COI' ? 'COI' : gap.title.toLowerCase()}.`);
-      return !gap;
+    if (step.key === 'loadType') {
+      if (!loads.length) toast.error('Please pick part load, full truck or both.');
+      return loads.length > 0;
     }
     if (step.key === 'businessPhotos') {
       if (!alreadyVerified && businessPhotos.length < MIN_BUSINESS_PHOTOS) {
@@ -306,6 +322,9 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     return true;
   };
 
+  // An optional step with nothing entered: the button says Skip.
+  const skipping = !!step.optional && (step.key === 'vehicleRc' ? !singleFiles.vehicleRc && !vehicleNumber.trim() : step.key === 'driverDl' ? !singleFiles.driverDl && !driverName.trim() : false);
+
   const handleNext = () => {
     if (!canAdvance()) return;
     if (stepIndex < steps.length - 1) {
@@ -324,10 +343,12 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     setSubmitting(true);
     try {
       const formData = new FormData();
+      if (loads.length) formData.append('loadTypes', loads.join(','));
       // Only send files actually picked — appending a null would post the
       // literal string "null" and the backend would treat it as an upload.
       if (singleFiles.aadhaar) formData.append('aadhaar', singleFiles.aadhaar);
       if (singleFiles.selfie) formData.append('selfie', singleFiles.selfie);
+      PAPER_KEYS.forEach((k) => { const f = singleFiles[k]; if (f) formData.append(k, f); });
       businessPhotos.forEach((file) => formData.append('businessPhotos', file));
       for (const key of papers) if (singleFiles[key]) formData.append(key, singleFiles[key]!);
       if (singleFiles.vehicleRc) formData.append('vehicleRc', singleFiles.vehicleRc);
@@ -367,29 +388,24 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     );
   }
 
-  if (intro) {
-    const required = steps.filter((s) => !s.optional).length;
+  if (!started && !partial) {
+    const required = steps.filter((s) => !s.optional);
+    const optional = steps.filter((s) => s.optional);
+    const row = (s: StepDef) => <li key={s.key} className="flex items-center gap-2 text-sm text-slate-700"><CheckCircle2 className="text-slate-300 flex-none" size={16} />{s.title.replace(/\s*\(optional\)$/i, '')}</li>;
     return (
-      <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-5">
+      <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-4">
+        <h2 className="text-lg font-bold text-slate-800">Keep these ready</h2>
         <div>
-          <h2 className="text-lg font-bold text-slate-800">{partial ? 'Re-upload Your Documents' : 'Complete Your KYC'}</h2>
-          <p className="text-sm text-slate-500">
-            Keep {steps.length === 1 ? 'this document' : 'these documents'} ready{required < steps.length ? `: ${required} required, ${steps.length - required} optional` : ''}.
-          </p>
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">Required</p>
+          <ul className="space-y-1.5">{required.map(row)}</ul>
         </div>
-        <ol className="space-y-2">
-          {steps.map((s, i) => (
-            <li key={s.key} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <span className="mt-0.5 grid h-6 w-6 flex-none place-items-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">{i + 1}</span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-slate-800">{s.title.replace(' (optional)', '')}{s.optional && <span className="ml-1.5 text-xs font-medium text-slate-400">Optional</span>}</span>
-                <span className="block text-xs text-slate-500">{KYC_HINT[s.key]}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-        <button type="button" onClick={() => setIntro(false)}
-          className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md shadow-blue-500/20 transition-all">
+        {optional.length > 0 && (
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">Optional</p>
+            <ul className="space-y-1.5">{optional.map(row)}</ul>
+          </div>
+        )}
+        <button type="button" onClick={() => setStarted(true)} className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors">
           Start
         </button>
       </div>
@@ -397,7 +413,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   }
 
   return (
-    <div className="max-w-lg w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-5">
+    <div className={`${step.key === 'selfie' ? 'max-w-3xl' : 'max-w-lg'} w-full mx-auto p-6 bg-white rounded-2xl shadow-lg border border-slate-200/60 space-y-4`}>
       <div>
         <h2 className="text-lg font-bold text-slate-800">{partial ? 'Re-upload Your Documents' : 'Complete Your KYC'}</h2>
         <p className="text-sm text-slate-500">Step {stepIndex + 1} of {steps.length}</p>
@@ -419,7 +435,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       </div>
 
       <div>
-        <h3 className="font-bold text-slate-800">{step.title}</h3>
+        <h3 className="font-bold text-slate-800">{step.title.replace(/\s*\(optional\)$/i, '')}{step.optional ? ' (OPTIONAL)' : ''}</h3>
         <p className="text-sm text-slate-500 mt-1">{step.description}</p>
         {rejectedReason && (
           <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">
@@ -474,26 +490,24 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         </div>
       )}
 
-      {step.key === 'papers' ? (
+      {step.key === 'loadType' ? (
         <div className="grid grid-cols-2 gap-3">
-          {PAPERS.filter((p) => papers.includes(p.key)).map((p) => {
-            const file = singleFiles[p.key];
-            const before = priorStatus?.documents[p.key];
+          {LOAD_TYPES.map(({ key, title, text, Icon }) => {
+            const on = loads.includes(key);
             return (
-              <label key={p.key} className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-dashed px-2 py-2.5 text-center transition-colors hover:border-blue-400 ${file ? 'border-green-500 bg-green-50' : 'border-slate-300'}`}>
-                <input type="file" aria-label={p.title} accept={ACCEPTED_ACCEPT_ATTR} className="hidden"
-                  onChange={(e) => handleSingleFileChange(p.key, e.target.files)} />
-                {file ? <CheckCircle2 className="text-green-600" size={22} /> : <Upload className="text-slate-400" size={22} />}
-                <span className="text-sm font-semibold text-slate-800">{p.title}{!priorStatus?.required?.[p.key] && <span className="ml-1 text-xs font-medium text-slate-400">Optional</span>}</span>
-                <span className="w-full truncate text-xs text-slate-500">{file ? file.name : p.hint}</span>
-                {before?.status === 'rejected' && !file && <span className="text-xs font-medium text-red-600">Rejected: {before.rejectionReason}</span>}
-              </label>
+              <button key={key} type="button" aria-pressed={on}
+                onClick={() => setLoads((prev) => (on ? prev.filter((x) => x !== key) : [...prev, key]))}
+                className={`relative flex flex-col items-center gap-2 rounded-xl border-2 p-4 text-center transition-colors ${on ? 'border-blue-600 bg-blue-50' : 'border-slate-200 hover:border-blue-400'}`}>
+                {on && <CheckCircle2 className="absolute right-2 top-2 text-blue-600" size={18} />}
+                <Icon className={on ? 'text-blue-600' : 'text-slate-400'} size={30} />
+                <span className="text-sm font-bold text-slate-800">{title}</span>
+                <span className="text-xs text-slate-500">{text}</span>
+              </button>
             );
           })}
-          <p className="col-span-2 text-center text-xs text-slate-400">JPG, PNG or PDF, max 5MB each. Large photos are made smaller for you.</p>
         </div>
       ) : step.key === 'selfie' ? (
-        <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-2 md:items-start">
           {singleFiles.aadhaar && <AadhaarPreview file={singleFiles.aadhaar} />}
           <LiveSelfieCapture
             capturedFile={singleFiles.selfie}
@@ -551,12 +565,12 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
             type="file"
             accept={ACCEPTED_ACCEPT_ATTR}
             className="hidden"
-            onChange={(e) => handleSingleFileChange(step.key as 'aadhaar' | 'vehicleRc' | 'driverDl', e.target.files)}
+            onChange={(e) => handleSingleFileChange(step.key as SingleFileKey, e.target.files)}
           />
-          {singleFiles[step.key as 'aadhaar' | 'vehicleRc' | 'driverDl'] ? (
+          {singleFiles[step.key as SingleFileKey] ? (
             <>
               <CheckCircle2 className="text-green-600" size={28} />
-              <span className="text-sm font-medium text-slate-700">{singleFiles[step.key as 'aadhaar' | 'vehicleRc' | 'driverDl']?.name}</span>
+              <span className="text-sm font-medium text-slate-700">{singleFiles[step.key as SingleFileKey]?.name}</span>
               <span className="text-xs text-slate-400">Tap to replace</span>
             </>
           ) : (
@@ -587,7 +601,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         >
           {submitting ? (
             <><Loader2 className="animate-spin" size={18} /> Submitting...</>
-          ) : stepIndex < steps.length - 1 ? 'Next' : 'Submit'}
+          ) : skipping ? 'Skip' : stepIndex < steps.length - 1 ? 'Next' : 'Submit'}
         </button>
       </div>
     </div>

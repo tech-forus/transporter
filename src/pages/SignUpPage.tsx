@@ -24,7 +24,6 @@ import { TermsModal } from '../components/TermsModal';
 import IndividualLaneRatesStep, { type LaneRate } from '../components/IndividualLaneRatesStep';
 import AddressLocationPicker, { type AddressLocationValue } from '../components/AddressLocationPicker';
 import { geocodeAddress } from '../services/geoApi';
-import { IS_WEB } from '../config/host';
 import OfficeAddressField from '../components/OfficeAddressField';
 import { useModalIframePin } from '../hooks/useModalIframePin';
 import { clearPricingDraft } from '../utils/pricingDraft';
@@ -1035,8 +1034,8 @@ export default function SignUpPage() {
 
     if (!data.companyName) {
       newErrors.companyName = "Company name is required";
-    } else if (data.companyName.length > 40) {
-      newErrors.companyName = "Company name cannot exceed 40 characters";
+    } else if (data.companyName.length > 60) {
+      newErrors.companyName = "Company name cannot exceed 60 characters";
     }
 
     if (data.networks.includes('other')) {
@@ -1494,7 +1493,8 @@ export default function SignUpPage() {
   const pendingSubmitOverridesRef = useRef<Parameters<typeof submitTransporterData>[0]>(undefined);
 
   const requireAddressThenSubmit = async (overrides?: Parameters<typeof submitTransporterData>[0]) => {
-    if (formData.lat && (IS_WEB || (formData.flatNumber || '').trim())) { // Flat No. optional on the website only
+    // The GST address text is enough; if Google can't place it we go ahead without a pin (the pop-up only stays for a missing address).
+    if (formData.lat || (formData.address || '').trim().length >= 10) {
       await submitTransporterData(overrides);
       return;
     }
@@ -1503,7 +1503,7 @@ export default function SignUpPage() {
   };
 
   const handleAddressGateConfirm = async () => {
-    if (!formData.lat || (!IS_WEB && !(formData.flatNumber || '').trim())) {
+    if (!formData.lat) {
       toast.error('Please confirm your office location first.');
       return;
     }
@@ -2266,7 +2266,7 @@ export default function SignUpPage() {
                 <button
                   type="button"
                   onClick={handleAddressGateConfirm}
-                  disabled={isLoading || !formData.lat || (!IS_WEB && !(formData.flatNumber || '').trim())}
+                  disabled={isLoading || !formData.lat}
                   className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg shadow-sm hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
                 >
                   {isLoading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}

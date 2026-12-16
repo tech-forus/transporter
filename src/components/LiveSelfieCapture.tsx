@@ -136,16 +136,13 @@ export default function LiveSelfieCapture({ capturedFile, onCapture, onRetake }:
 
   if (cameraState === 'prompt') {
     return (
-      <div className="text-center bg-blue-50 border border-blue-100 rounded-xl p-5 space-y-3">
+      <div className="text-center bg-blue-50 border border-blue-100 rounded-xl p-4 space-y-2.5">
         <div className="mx-auto w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
           <Camera className="text-blue-600" size={24} />
         </div>
         <div>
-          <p className="font-semibold text-slate-800">We need to turn on your camera</p>
-          <p className="text-sm text-slate-500 mt-1">
-            Tap the button below. Your browser will then show its own popup asking for camera permission —
-            tap <span className="font-semibold text-slate-700">"Allow"</span> on that popup.
-          </p>
+          <p className="font-semibold text-slate-800">Turn on your camera</p>
+          <p className="text-sm text-slate-500 mt-1">When your browser asks, tap <span className="font-semibold text-slate-700">"Allow"</span>.</p>
         </div>
         <button
           type="button"
@@ -155,7 +152,7 @@ export default function LiveSelfieCapture({ capturedFile, onCapture, onRetake }:
           <Camera size={18} /> Turn On Camera
         </button>
         <p className="flex items-center justify-center gap-1.5 text-xs text-slate-400">
-          <ShieldCheck size={13} /> Only one photo is taken — nothing is recorded.
+          <ShieldCheck size={13} /> One photo only. Nothing is recorded.
         </p>
       </div>
     );

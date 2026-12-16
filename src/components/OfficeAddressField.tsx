@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, Pencil, X } from 'lucide-react';
 import AddressLocationPicker, { type AddressLocationValue } from './AddressLocationPicker';
 import { IS_WEB } from '../config/host';
+import { useModalIframePin } from '../hooks/useModalIframePin';
 
 // Business signup, step 1: shows the office address (the GST-registered one until the
 // transporter confirms it on the map) and lets them refine it with Google suggestions and a
@@ -26,6 +27,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<AddressLocationValue>(value);
   const confirmed = isLocationConfirmed(value);
+  const pin = useModalIframePin(open); // keeps the pop-up on the visible screen inside the auto-height iframe
 
   const openPicker = () => { setDraft(value); setOpen(true); };
 
@@ -49,10 +51,10 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
         <button
           type="button"
           onClick={openPicker}
-          className="group flex w-full items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-left transition-colors hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+          className="group flex w-full flex-wrap items-start gap-x-2 gap-y-1 rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
         >
-          <MapPin size={16} className="flex-none text-stone-400" />
-          <span title={shown || undefined} className={`min-w-0 flex-1 truncate text-[13px] leading-snug ${shown ? 'text-slate-900' : 'text-stone-400'}`}>
+          <MapPin size={16} className="mt-0.5 flex-none text-stone-400" />
+          <span title={shown || undefined} className={`min-w-0 basis-[60%] flex-1 whitespace-normal break-words text-[13px] leading-snug ${shown ? 'text-slate-900' : 'text-stone-400'}`}>
             {shown || 'Add your office address'}
           </span>
           {confirmed ? (
@@ -70,6 +72,7 @@ const OfficeAddressField: React.FC<Props> = ({ gstAddress, value, onSave }) => {
       {open && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-sm"
+          style={pin}
           onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
         >
           <div role="dialog" aria-modal="true" aria-labelledby="office-address-title" className="relative flex max-h-[calc(100vh-1.5rem)] w-full max-w-md md:max-w-3xl flex-col rounded-2xl bg-white p-4 shadow-2xl sm:p-5">

@@ -1,17 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import GoPublicModal from '../components/GoPublicModal';
+import { Link } from 'react-router-dom';
 import { ArrowRight, MapPin, Users, PackageCheck, PieChart } from 'lucide-react';
 import { buildSampleDemand, summarise } from '../lib/demandSample';
 
 import DemandMap from '../components/demand/DemandMap';
 import { useClaimKycBanner } from '../components/KycGate';
+import { usePublicStatus } from '../components/GoPublicCard';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/apiConfig';
 import { getPincodeCentroid } from '../lib/pincodeCentroid';
 import { HOST, IS_VIEWPORT_FRAME } from '../config/host';
 import { useHostViewport } from '../lib/hostViewport';
 
-const MIN_KM = 1, MAX_KM = 100;
+const MIN_KM = 0.5, MAX_KM = 100, STEP_KM = 0.1; // 100 m steps
+/** 12 -> "12", 12.3 -> "12.3" (never 12.299999). */
+const fmtKm = (km: number) => String(Math.round(km * 10) / 10);
 
 /** Height of the map hero on large screens, so it fills the space between the header and the footer.
  *  Standalone: the window under the 5rem header. On the website the iframe cannot see the host window, but it boots at the
@@ -66,6 +69,8 @@ const Stat: React.FC<{ icon: React.ReactNode; value: string; label: string; help
 );
 
 const DashboardPage: React.FC = () => {
+  const { status: pubStatus } = usePublicStatus();
+  const kycLocked = !!pubStatus?.eligible && pubStatus.kycStatus !== 'verified' && pubStatus.kycStatus !== 'exempt';
   useClaimKycBanner(); // KYC lives on Bookings ("Finish setup"); the dashboard stays a clean pitch for going public
   const [pin, setPin] = useState('');
   // The pincode they pick up from: the one saved from the rates setup, else the office pincode (same rule as AddPrice, inlined
@@ -94,7 +99,6 @@ const DashboardPage: React.FC = () => {
   const data = useMemo(() => (origin ? { ...base, origin: { ...origin, city: pin } } : base), [base, origin, pin]);
   const accent = useMemo(accentHex, []);
   const [radius, setRadius] = useState(50);
-  const [goOpen, setGoOpen] = useState(false);
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -127,7 +131,7 @@ const DashboardPage: React.FC = () => {
           </div>
           <h2 className="mt-2 text-xl font-extrabold leading-tight text-slate-900 dark:text-white">Shippers within reach of {data.origin.city}</h2>
           <div className="mt-3 grid grid-cols-3 gap-2">
-            <Stat icon={<Users size={13} />} value={inReach.toLocaleString()} label="Shippers" help={`within ${radius.toLocaleString()} km`} />
+            <Stat icon={<Users size={13} />} value={inReach.toLocaleString()} label="Shippers" help={`within ${fmtKm(radius)} km`} />
             <Stat icon={<PackageCheck size={13} />} value={weekly.toLocaleString()} label="Shipments" help="booked a week" />
             <Stat icon={<PieChart size={13} />} value={`${share}%`} label="Of demand" help="you can serve" />
           </div>
@@ -145,13 +149,13 @@ const DashboardPage: React.FC = () => {
         <div className="relative z-10 m-3 mt-0 grid items-center gap-3 rounded-2xl border border-slate-200/80 bg-[#f4f5f7]/95 p-3.5 text-slate-900 shadow-xl shadow-slate-900/15 backdrop-blur-md dark:border-white/10 dark:bg-[#0d2438]/95 dark:text-white lg:absolute lg:bottom-4 lg:left-1/2 lg:m-0 lg:w-[min(980px,calc(100%-2rem))] lg:-translate-x-1/2 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-5">
           <div className="flex items-baseline justify-between gap-3 lg:block lg:w-48">
             <label htmlFor="reach" className="text-xs font-medium leading-tight text-slate-600 dark:text-slate-300">How far will you pick up from {data.origin.city}?</label>
-            <p className="text-2xl font-black leading-none tabular-nums lg:mt-1">{radius.toLocaleString()} <span className="text-sm font-semibold text-slate-500">km</span></p>
+            <p className="text-2xl font-black leading-none tabular-nums lg:mt-1">{fmtKm(radius)} <span className="text-sm font-semibold text-slate-500">km</span></p>
           </div>
           <div className="flex items-center gap-4">
             <input
-              id="reach" type="range" min={MIN_KM} max={MAX_KM} step={1} value={radius}
-              onChange={e => setRadius(Number(e.target.value))}
-              aria-valuetext={`${radius} kilometres`}
+              id="reach" type="range" min={MIN_KM} max={MAX_KM} step={STEP_KM} value={radius}
+              onChange={e => setRadius(Math.round(Number(e.target.value) * 10) / 10)}
+              aria-valuetext={`${fmtKm(radius)} kilometres`}
               style={{ background: `linear-gradient(to right, ${accent} ${pct}%, rgba(100,116,139,0.28) ${pct}%)` }}
               className="h-1.5 w-full min-w-0 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-blue-500 [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[var(--a600,#7c3aed)] [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[var(--a600,#7c3aed)] [&::-webkit-slider-thumb]:shadow-lg"
             />
@@ -162,12 +166,18 @@ const DashboardPage: React.FC = () => {
               ))}
             </div>
           </div>
-          <button type="button" onClick={() => setGoOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
-            <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">within {radius.toLocaleString()} km of {data.origin.city}</span></span> <ArrowRight size={18} />
-          </button>
+          {kycLocked ? (
+            <Link to="/transporter-kyc" title="Finish KYC to go live"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-300 px-5 py-2.5 font-bold text-slate-600 transition hover:bg-slate-300/80 dark:bg-white/15 dark:text-slate-300">
+              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">Finish KYC to go live</span></span> <ArrowRight size={18} />
+            </Link>
+          ) : (
+            <Link to="/go-public" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
+              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">within {fmtKm(radius)} km of {data.origin.city}</span></span> <ArrowRight size={18} />
+            </Link>
+          )}
         </div>
       </section>
-      <GoPublicModal open={goOpen} onClose={() => setGoOpen(false)} reach={{ shippers: reach.shippers, weekly: reach.weekly, km: radius, place: data.origin.city }} />
     </div>
   );
 };
