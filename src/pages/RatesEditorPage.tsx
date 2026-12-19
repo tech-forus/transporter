@@ -8,6 +8,7 @@ import { Plus, Trash2, ArrowLeft, Check, Loader2, AlertTriangle, Maximize2, Mini
 import { API_BASE_URL } from '../config/apiConfig';
 import ReconfirmModal, { type DiffItem } from '../components/ReconfirmModal';
 import ReversePickupToggle from '../components/ReversePickupToggle';
+import PickupCutoffField from '../components/PickupCutoffField';
 import RatesSheetUpdate from '../components/RatesSheetUpdate';
 import LaneEndFields from '../components/LaneEndFields';
 import { useRateSetup } from '../hooks/useRateSetup';
@@ -485,6 +486,7 @@ const RatesEditorPage: React.FC = () => {
                 {!linkId && (
                   <div className="border-t border-slate-100 px-5 pt-3">
                     <ReversePickupToggle value={priceRate.reversePickup as boolean | undefined} onChange={(v) => setPriceRate((p) => ({ ...p, reversePickup: v }))} />
+                    <PickupCutoffField value={priceRate.pickupCutoff as string | undefined} onChange={(v) => setPriceRate((p) => ({ ...p, pickupCutoff: v }))} closedDays={priceRate.closedDays as number[] | undefined} onClosedDays={(v) => setPriceRate((p) => ({ ...p, closedDays: v }))} />
                   </div>
                 )}
                 {!linkId && (
