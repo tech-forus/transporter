@@ -20,6 +20,7 @@ import NotificationsPage from './pages/NotificationsPage';
 import LinesPage from './pages/LinesPage';
 import AggregatorDashboardPage from './pages/AggregatorDashboardPage';
 import AddPrice from './pages/AddPrice';
+import OnboardPage from './pages/OnboardPage';
 import VerifyOtpPage from './pages/VerifyOtpPage';
 import TransporterKycPage from './pages/TransporterKycPage';
 import FleetPage from './pages/FleetPage';
@@ -124,7 +125,7 @@ const RouteErrorBoundary: React.FC<React.PropsWithChildren> = ({ children }) => 
 // own routes (invite codes kept). Short invite links (/r /t /m) land on /transporter-signup and follow it. The privacy and delete-account
 // pages are NOT handled here and stay where they are. Embedded (website/app) never redirects.
 const WEBSITE_ORIGIN = 'https://freightcompare.ai';
-const APP_PAGE = /^\/(dashboard|go-public|setup\/lanes|profile|invite|bidding|bookings|lines|notifications|track|mis-bills|transporter-kyc|addprice)(\/|$)/;
+const APP_PAGE = /^\/(dashboard|go-public|setup\/lanes|profile|invite|bidding|bookings|lines|notifications|track|mis-bills|transporter-kyc|addprice|onboard)(\/|$)/;
 
 const HostNavigationListener: React.FC = () => {
   const navigate = useNavigate();
@@ -241,6 +242,7 @@ function App() {
           <Route path="/mis-bills" element={<PrivateRoute><MainLayout><KycGate><MisDisputesPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/transporter-kyc" element={<PrivateRoute><MainLayout><TransporterKycPage /></MainLayout></PrivateRoute>} />
           <Route path="/addprice" element={<MainLayout><AddPrice /></MainLayout>} />
+          <Route path="/onboard" element={<PrivateRoute><MainLayout><OnboardPage /></MainLayout></PrivateRoute>} />
           <Route path="/transporter-verify-otp" element={<MainLayout><VerifyOtpPage /></MainLayout>} />
         </Routes>
         </RouteErrorBoundary>
