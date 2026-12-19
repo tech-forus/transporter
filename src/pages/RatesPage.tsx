@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 
 import {
   Truck, Receipt, Grid3x3, Route, ArrowLeft, Loader, AlertTriangle,
-  Pencil, Layers, PlusCircle, Info,
+  Pencil, Info,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { API_BASE_URL } from '../config/apiConfig';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
-import { rateSetupPath, useRateSetup } from '../hooks/useRateSetup';
+import { useRateSetup } from '../hooks/useRateSetup';
 import { describeCharges } from '../components/ChargesEditor';
+import { sortOrigins, type Slab, type Zones } from '../utils/weightSlabs';
 
 // --- Same shapes as ProfilePage.tsx — this page just renders the tabular/
 // bulk pricing data that used to live at the bottom of the profile page, so
@@ -55,6 +56,10 @@ interface PriceConfig {
     hamaliCharges?: MixedCharge;
     chequeHandlingCharges?: number;
     divisor?: number;
+    weightSlabs?: Slab[];
+    reversePickup?: boolean;
+    pickupCutoff?: string;
+    closedDays?: number[];
   };
   zoneRates?: Record<string, Record<string, number>>;
 }
@@ -77,18 +82,25 @@ interface FieldDef {
   icon: React.ReactNode;
 }
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const hasPrice = (row: Record<string, number> | undefined) => Object.values(row || {}).some((v) => Number(v) > 0);
+
 const RatesPage: React.FC = () => {
   const { user } = useAuth();
-  const { needsSetup } = useRateSetup();
+  // A page that sent the user here (the go-live popup) says where "Back" returns to.
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from;
+  const { needsSetup, setupPath, loaded } = useRateSetup();
   const [profile, setProfile] = useState<TransporterProfile | null>(null);
   const [priceConfig, setPriceConfig] = useState<PriceConfig | null>(null);
+  const [band, setBand] = useState(-1); // weight band shown in the zone table: -1 = the main (lightest) rates
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // See ProfilePage.tsx's identical call for why — without it the host
   // iframe keeps a stale height and this page scrolls inside its own nested
   // scrollbar instead of the outer page growing to fit it.
-  useReportIframeHeight([loading, profile, priceConfig]);
+  useReportIframeHeight([loading, profile, priceConfig, band]);
 
   useEffect(() => {
     if (!user?._id) {
@@ -111,7 +123,10 @@ const RatesPage: React.FC = () => {
       .catch(() => {/* rate card section just stays hidden */});
   }, [user?._id, profile?.accountType]);
 
-  if (loading) {
+  // Nothing saved yet: the upload screen is the page, not an empty state that links to it.
+  if (needsSetup) return <Navigate to={setupPath} replace />;
+
+  if (loading || !loaded) {
     return (
       <div className="flex items-center justify-center min-h-[60vh] text-slate-500">
         <Loader className="animate-spin mr-3" size={24} />
@@ -138,47 +153,48 @@ const RatesPage: React.FC = () => {
 
   const pr = priceConfig?.priceRate;
   // Same reading as the editor (ChargesEditor.describeCharges), so GST, per-kg, ODA types etc. all show.
-  const described = pr ? describeCharges(pr as Record<string, unknown>) : [];
+  const hasCharges = !!pr && describeCharges(pr as Record<string, unknown>).length > 0;
+  const described = hasCharges ? describeCharges(pr as Record<string, unknown>, true) : [];
   const rateCardFields: (FieldDef & { group: string })[] = described.map((d) => ({ label: d.label, value: d.value, icon: <Receipt size={16} />, group: d.group }));
+  const pickupRules = pr && (hasCharges || pr.reversePickup !== undefined)
+    ? [
+        { label: 'Reverse pickup', value: pr.reversePickup === undefined ? 'Not answered' : pr.reversePickup ? 'Yes' : 'No' },
+        { label: 'Same-day pickup last time', value: pr.pickupCutoff || 'Any time' },
+        { label: 'No pickups on', value: pr.closedDays?.length ? pr.closedDays.map((d) => DAYS[d]).join(', ') : 'No weekly off' },
+      ]
+    : [];
 
-  const zoneRatesData = priceConfig?.zoneRates || {};
-  const fromZones = Object.keys(zoneRatesData).filter((z) => Object.values(zoneRatesData[z] || {}).some((v) => Number(v) > 0));
-  const toZonesSet = new Set<string>();
-  fromZones.forEach((fz) => Object.entries(zoneRatesData[fz] || {}).forEach(([tz, v]) => { if (Number(v) > 0) toZonesSet.add(tz); }));
-  const toZones = Array.from(toZonesSet).sort();
+  const slabs = pr?.weightSlabs || [];
+  const tables: Zones[] = [priceConfig?.zoneRates || {}, ...slabs.map((sl) => sl.zoneRates || {})];
+  const table = tables[band + 1] || tables[0];
+  const fromZones = sortOrigins(table).filter((z) => hasPrice(table[z]));
+  const toZones = Array.from(new Set(fromZones.flatMap((fz) => Object.keys(table[fz]).filter((tz) => Number(table[fz][tz]) > 0)))).sort((x, y) => x.localeCompare(y));
+  const allOrigins = Array.from(new Set(tables.flatMap((t) => Object.keys(t).filter((z) => hasPrice(t[z])))));
+  const lightestEnd = Math.min(...slabs.map((sl) => Number(sl.fromKg) || 0).filter((n) => n > 0));
 
-  const nothingToShow = isIndividual ? laneRates.length === 0 : rateCardFields.length === 0 && fromZones.length === 0;
-  // The editor only changes rates that already exist; first-time setup is the signup rates step.
-  // Only for accounts that can lack rates by design (see useRateSetup) — never legacy carriers.
-  const firstTimeSetup = nothingToShow && needsSetup;
-  const editLink = firstTimeSetup ? rateSetupPath(isIndividual) : '/profile/rates/edit';
+  const nothingToShow = isIndividual ? laneRates.length === 0 : !hasCharges && allOrigins.length === 0;
 
   // Group the flat list into what a transporter thinks in: the essentials, the
   // extras that apply to some shipments, and the rarely-used optional ones.
-  const groups = [
-    { title: 'Basic charges', hint: 'Applied on every shipment', tone: 'bg-blue-50 text-blue-600', icon: <Receipt size={18} />, items: rateCardFields.filter((f) => f.group === 'basic') },
-    { title: 'Additional charges', hint: 'Added when they apply', tone: 'bg-blue-50 text-blue-600', icon: <Layers size={18} />, items: rateCardFields.filter((f) => f.group === 'additional') },
-    { title: 'Optional charges', hint: 'Only when the shipper picks them', tone: 'bg-slate-100 text-slate-600', icon: <PlusCircle size={18} />, items: rateCardFields.filter((f) => f.group === 'optional') },
-  ].filter((g) => g.items.length > 0);
+  const charges = (group: string) => rateCardFields.filter((f) => f.group === group);
+  const columns = [
+    [{ title: 'Basic charges', hint: 'Applied on every shipment', items: charges('basic') }],
+    [{ title: 'Additional charges', hint: 'Added when they apply', items: charges('additional') }, { title: 'Optional charges', hint: 'Only when the shipper picks them', items: charges('optional') }],
+    [{ title: 'Pickup rules', hint: 'When and what you collect', items: pickupRules }],
+  ].map((col) => col.filter((g) => g.items.length > 0)).filter((col) => col.length > 0);
 
-  const allRates = fromZones.flatMap((fz) => toZones.map((tz) => Number(zoneRatesData[fz]?.[tz]) || 0));
-  const maxRate = Math.max(1, ...allRates);
-  // Heat-map: costlier lanes get a deeper tint, so the pricing shape reads at a glance.
+  // Heat-map: costlier lanes get a deeper tint. When every lane costs the same there is nothing to show.
+  const allRates = fromZones.flatMap((fz) => toZones.map((tz) => Number(table[fz]?.[tz]) || 0)).filter((v) => v > 0);
+  const maxRate = Math.max(...allRates, 1);
+  const varies = new Set(allRates).size > 1;
   const cellTint = (rate: number) => ({ backgroundColor: `color-mix(in srgb, var(--a600, #2563eb) ${Math.round(6 + 20 * (rate / maxRate))}%, transparent)` });
-  const singleOrigin = !isIndividual && fromZones.length === 1 && toZones.length > 1;
-
-  const stats = isIndividual
-    ? [{ label: 'Lanes', value: laneRates.length }]
-    : [
-        { label: 'Charges set', value: rateCardFields.length },
-        { label: 'Origin zones', value: fromZones.length },
-        { label: 'Destination zones', value: toZones.length },
-      ];
+  const singleOrigin = !isIndividual && allOrigins.length === 1;
+  const tab = (active: boolean) => `rounded-full px-3 py-1 text-xs font-bold ring-1 ${active ? 'bg-blue-600 text-white ring-blue-600' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'}`;
 
   return (
     <div className="max-w-6xl mx-auto py-2">
-      <Link to="/profile" className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-blue-600 mb-4 transition-colors">
-        <ArrowLeft size={16} /> Profile
+      <Link to={from ?? '/profile'} className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-blue-600 mb-4 transition-colors">
+        <ArrowLeft size={16} /> {from ? 'Back' : 'Profile'}
       </Link>
 
       <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
@@ -188,29 +204,18 @@ const RatesPage: React.FC = () => {
             {isIndividual ? 'Your pricing per origin-destination lane, as submitted.' : 'What shippers see when they compare you. Keep it current to win more bookings.'}
           </p>
         </div>
-        <Link to={editLink} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-200 hover:bg-blue-700 transition-colors">
-          <Pencil size={15} /> {firstTimeSetup ? 'Set up rates' : 'Edit rates'}
+        <Link to={nothingToShow && !isIndividual ? '/addprice' : '/profile/rates/edit'} state={nothingToShow && !isIndividual ? { ...(location.state as object | null), upload: true } : location.state} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-200 hover:bg-blue-700 transition-colors">
+          <Pencil size={15} /> {nothingToShow ? 'Add rates' : 'Edit rates'}
         </Link>
       </div>
-
-      {!nothingToShow && (
-        <div className="mb-6 grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {stats.map((st) => (
-            <div key={st.label} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <p className="text-2xl font-black tabular-nums text-slate-900">{st.value}</p>
-              <p className="text-xs font-semibold text-slate-500 mt-0.5">{st.label}</p>
-            </div>
-          ))}
-        </div>
-      )}
 
       {singleOrigin && (
         <div className="mb-6 flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-slate-700">
           <Info size={18} className="mt-0.5 flex-none text-blue-600" />
           <p className="flex-1">
-            You have priced only <b>{fromZones[0]}</b> as a starting zone. If you also pick up from other zones, add those rates so shippers there can book you.
+            You have priced only <b>{allOrigins[0]}</b> as a starting zone. If you also pick up from other zones, add those rates so shippers there can book you.
           </p>
-          <Link to="/profile/rates/edit" className="flex-none font-semibold text-blue-700 underline">Add rates</Link>
+          <Link to="/profile/rates/edit" state={location.state} className="flex-none font-semibold text-blue-700 underline">Add rates</Link>
         </div>
       )}
 
@@ -219,69 +224,56 @@ const RatesPage: React.FC = () => {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Truck size={22} /></div>
           <p className="font-semibold text-slate-800">No rates saved yet</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">{isIndividual ? 'Add your lanes and prices so shippers can find and book you.' : 'Add your rate card and zone rates so shippers can see your prices.'}</p>
-          <Link to={editLink} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+          {/* Nothing saved: a business goes straight to the upload screen (guided setup); an owner-operator to the lane editor. */}
+          <Link to={isIndividual ? '/profile/rates/edit' : '/addprice'} state={isIndividual ? location.state : { ...(location.state as object | null), upload: true }} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
             <Pencil size={14} /> Add rates
           </Link>
         </div>
       )}
 
-      {/* Charges in a compact left column, zone matrix beside them on wide
-          screens; stacked on narrow ones. Either side fills the row alone. */}
-      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start">
-      {groups.length > 0 && (
-        <div className="flex flex-col gap-4 lg:w-80 lg:flex-none">
-          {groups.map((g) => (
-            <section key={g.title} className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
-                <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${g.tone}`}>{g.icon}</span>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">{g.title}</h2>
-                  <p className="text-xs text-slate-400">{g.hint}</p>
-                </div>
-              </div>
-              <dl className="divide-y divide-slate-100">
-                {g.items.map((f) => (
-                  <div key={f.label} className="flex items-center justify-between gap-3 px-4 py-2">
-                    <dt className="text-[13px] text-slate-500">{f.label}</dt>
-                    <dd className="text-[13px] font-bold tabular-nums text-slate-900 text-right">{f.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      )}
-
-      {fromZones.length > 0 && toZones.length > 0 && (
-        <section className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Grid3x3 size={18} /></span>
+      {/* Zone rates first (what matters most), then every charge and pickup rule. */}
+      {allOrigins.length > 0 && (
+        <section className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><Grid3x3 size={18} /></span>
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Zone-to-zone rates</h2>
-                <p className="text-xs text-slate-400">Rupees per kg, from the row zone to the column zone. Darker means costlier.</p>
+                <p className="text-xs text-slate-500">Rupees per kg, from the row zone to the column zone.{varies && ' Darker means costlier.'}</p>
               </div>
             </div>
+            {slabs.length > 0 && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Weight bands">
+                <button type="button" role="tab" aria-selected={band < 0} onClick={() => setBand(-1)} className={tab(band < 0)}>
+                  {Number.isFinite(lightestEnd) ? `Below ${lightestEnd} kg` : 'All weights'}
+                </button>
+                {slabs.map((sl, i) => (
+                  <button key={i} type="button" role="tab" aria-selected={band === i} onClick={() => setBand(i)} className={tab(band === i)}>
+                    {sl.fromKg}{sl.toKg ? ` to ${sl.toKg} kg` : ' kg and above'}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-separate border-spacing-0">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 bg-slate-50 px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400">From \ To</th>
+                  <th className="sticky left-0 z-10 bg-slate-50 px-4 py-2 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">From \ To</th>
                   {toZones.map((tz) => (
-                    <th key={tz} className="bg-slate-50 px-4 py-3 text-center text-xs font-bold text-slate-600">{tz}</th>
+                    <th key={tz} className="bg-slate-50 px-4 py-2 text-center text-xs font-bold text-slate-600">{tz}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {fromZones.map((fz) => (
                   <tr key={fz}>
-                    <td className="sticky left-0 z-10 border-t border-slate-100 bg-white px-4 py-3 font-bold text-slate-800">{fz}</td>
+                    <td className="sticky left-0 z-10 border-t border-slate-100 bg-white px-4 py-2 font-bold text-slate-800">{fz}</td>
                     {toZones.map((tz) => {
-                      const rate = Number(zoneRatesData[fz]?.[tz]) || 0;
+                      const rate = Number(table[fz]?.[tz]) || 0;
                       return (
-                        <td key={tz} style={rate ? cellTint(rate) : undefined} className="border-t border-slate-100 px-4 py-3 text-center font-semibold tabular-nums text-slate-800">
-                          {rate ? `₹${rate}` : <span className="text-slate-300">–</span>}
+                        <td key={tz} style={rate && varies ? cellTint(rate) : undefined} className="border-t border-slate-100 px-4 py-2 text-center font-semibold tabular-nums text-slate-800">
+                          {rate ? `₹${rate}` : <span className="text-slate-400">–</span>}
                         </td>
                       );
                     })}
@@ -292,7 +284,31 @@ const RatesPage: React.FC = () => {
           </div>
         </section>
       )}
-      </div>
+
+      {columns.length > 0 && (
+        <div className="mb-6 grid grid-cols-1 items-start gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {columns.map((col) => (
+            <div key={col[0].title} className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              {col.map((g) => (
+                <section key={g.title}>
+                  <div className="border-y border-slate-100 bg-slate-50 px-4 py-2 first:border-t-0">
+                    <h2 className="text-sm font-bold text-slate-900">{g.title}</h2>
+                    <p className="text-xs text-slate-500">{g.hint}</p>
+                  </div>
+                  <dl className="divide-y divide-slate-100">
+                    {g.items.map((f) => (
+                      <div key={f.label} className="flex items-center justify-between gap-3 px-4 py-1.5">
+                        <dt className="text-[13px] text-slate-600">{f.label}</dt>
+                        <dd className={`text-[13px] tabular-nums text-right ${String(f.value).startsWith('Not ') ? 'text-slate-500' : 'font-bold text-slate-900'}`}>{f.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
 
       {isIndividual && laneRates.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">

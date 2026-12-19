@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import GoPublicCard from './GoPublicCard';
 
 vi.mock('axios');
-vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 const axiosGet = vi.mocked(axios.get);
 const post = vi.mocked(axios.post);
 // `get` answers the public-status calls; the card's rates check (/price/me/config) is answered by `rates`.
@@ -28,7 +28,8 @@ beforeEach(() => {
   axiosGet.mockImplementation(((url: string) =>
     url.includes('/price/me/config') ? Promise.resolve(rates)
       : url.includes('/auth/me') ? Promise.resolve(me)
-        : get(url)) as any);
+        : url.includes('/vendor-referral/') ? Promise.resolve({ data: { data: [] } }) // the inviting shipper's name
+          : get(url)) as any);
 });
 
 describe('GoPublicCard — no rates yet', () => {
@@ -143,6 +144,22 @@ describe('GoPublicCard — live updates', () => {
     const before = get.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
     expect(get.mock.calls.length).toBe(before);
+  });
+});
+
+describe('GoPublicCard — KYC filled, under review', () => {
+  it('★ clicking Go public says to wait, and sends no request', async () => {
+    get.mockResolvedValue(status('private', { kycStatus: 'submitted' }));
+    renderCard();
+    fireEvent.click(await screen.findByRole('button', { name: /go public/i }));
+    expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringMatching(/8–10 hours/), expect.anything());
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('stays disabled while KYC is not filled', async () => {
+    get.mockResolvedValue(status('private', { kycStatus: 'not_started' }));
+    renderCard();
+    expect(((await screen.findByRole('button', { name: /go public/i })) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

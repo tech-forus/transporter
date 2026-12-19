@@ -5,13 +5,15 @@
 // instead — see KycGate.tsx.
 import { useNavigate } from 'react-router-dom';
 import KycWizardCard from '../components/KycWizardCard';
+import { usePublicStatus } from '../components/GoPublicCard';
 
 export default function TransporterKycPage() {
   const navigate = useNavigate();
+  const { status } = usePublicStatus();
 
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <KycWizardCard onComplete={() => navigate('/dashboard', { replace: true })} />
+      <KycWizardCard onComplete={() => navigate(status?.eligible ? '/overview' : '/dashboard', { replace: true })} />
     </div>
   );
 }

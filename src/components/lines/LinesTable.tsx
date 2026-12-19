@@ -1,24 +1,21 @@
-// The organisation owner's courier list as one compact table: a row per courier with one status badge and the facts that
-// decide whether shippers can book it. Only a missing REQUIRED step gets a filled button; optional steps are quiet links.
-// Going public is the organisation's request (an admin's decision applies to every line), so it sits once above the table.
-import { Fragment, useEffect, useState } from 'react';
+// The owner's courier list as one table: a row per courier, each fact edited in its own cell. Only a missing REQUIRED step
+// (and a public-listing request) gets a filled button. Going public is the account's request, so it sits once above the table.
+import { Fragment, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { ChevronDown, ChevronRight, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { API_BASE_URL } from '../../config/apiConfig';
 import { useAuth } from '../../hooks/useAuth';
 import { hasRatesDraft } from '../../utils/ratesDraft';
-import { usePublicStatus, requestGoPublic, cancelGoPublicRequest } from '../GoPublicCard';
-import LineCard, { type Line, type LineFocus } from './LineCard';
-import SetupChecklist from './SetupChecklist';
+import { usePublicStatus, requestGoPublic, cancelGoPublicRequest, showKycReviewWait, KYC_REVIEW_MSG } from '../GoPublicCard';
+import LineCard, { type Line } from './LineCard';
+import { PincodesCell, TrackingCell, PRIMARY, QUIET } from './LineCells';
 
 interface Props {
   lines: Line[];
   openByLine: Record<string, number>;
   onChanged: () => void;
-  /** A courier just added: open its row so the setup checklist is the first thing the owner sees. */
-  autoOpenId?: string | null;
   /** The shipper whose invite brought this organisation in: the only one who sees a private courier. */
   invitedBy?: string | null;
 }
@@ -45,21 +42,11 @@ const WARN = 'bg-amber-500';
 const BAD = 'bg-red-500';
 const WARN_TXT = 'text-amber-700';
 const BAD_TXT = 'text-red-700';
-const PRIMARY = 'whitespace-nowrap rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-60';
-const SECONDARY = 'whitespace-nowrap rounded-lg border border-slate-200 dark:border-[#1d3f5c] px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-white hover:bg-slate-50 disabled:opacity-60';
-const QUIET = 'whitespace-nowrap text-[11px] font-semibold text-slate-500 hover:text-blue-700 hover:underline';
-
-export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, invitedBy }: Props) {
+export default function LinesTable({ lines, openByLine, onChanged, invitedBy }: Props) {
   const { loginWithToken } = useAuth();
   const navigate = useNavigate();
-  // Opens by itself: a courier just added, else the first one that still blocks shippers, else the only courier.
-  const firstToOpen = () => autoOpenId ?? lines.find((l) => missingFor(l).length > 0)?._id ?? (lines.length === 1 ? lines[0]._id : null);
-  const [open, setOpen] = useState<string | null>(firstToOpen);
-  const [focus, setFocus] = useState<LineFocus>(null);
-  const [touched, setTouched] = useState(false);
-  useEffect(() => { if (autoOpenId) setOpen(autoOpenId); }, [autoOpenId]);
-  // Lines arrive after the first render; pick the row to open once they do, unless the owner already opened or closed one.
-  useEffect(() => { if (!touched && open === null) setOpen(firstToOpen()); }, [lines.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Which row shows its old-style login and people (see LineCard).
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const { status: pub, refresh: refreshPub } = usePublicStatus();
   const [pubBusy, setPubBusy] = useState(false);
@@ -77,21 +64,18 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
     setPubBusy(true);
     try {
       if (withdraw) { await cancelGoPublicRequest(); toast.success('Request withdrawn'); }
-      else { await requestGoPublic(); toast.success("You're live! Shippers can now find your couriers."); }
+      else { await requestGoPublic(); toast.success("You're live! Shippers can now find your transporters."); }
       await refreshPub();
     } catch (e: any) { toast.error(e?.response?.data?.message || 'Could not go live. Try again.'); await refreshPub(); }
     finally { setPubBusy(false); }
   };
-  const toggle = (id: string, f: LineFocus = null) => { setTouched(true); setOpen(open === id && !f ? null : id); setFocus(f); };
-  /** Buttons and links inside a row do their own thing; a click anywhere else on the row opens it. */
-  const stop = (e: React.MouseEvent) => e.stopPropagation();
-
-  if (lines.length === 0) return <p className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No couriers added yet. Add the first one above.</p>;
+  if (lines.length === 0) return null;
 
   const anyPrivate = lines.some((l) => l.listing === 'invited' && missingFor(l).length === 0);
   const v = pub?.visibility;
   const who = invitedBy || 'the shipper who invited you';
-  const kycLocked = !!pub && pub.kycStatus !== 'verified' && pub.kycStatus !== 'exempt';
+  const underReview = pub?.kycStatus === 'submitted';
+  const kycLocked = !!pub && !underReview && pub.kycStatus !== 'verified' && pub.kycStatus !== 'exempt';
 
   return (
     <div className="space-y-2">
@@ -99,13 +83,13 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 dark:border-[#1d3f5c] bg-white dark:bg-[#0d2438] px-4 py-2.5 text-xs text-slate-700 dark:text-slate-200">
           <Lock size={14} className="flex-none" />
           {v === 'pending_public'
-            ? <><span className="flex-1"><b>Public listing pending admin approval.</b> Until then only {who} sees your couriers.</span>
+            ? <><span className="flex-1"><b>Public listing pending admin approval.</b> Until then only {who} sees these transporters.</span>
                 <button type="button" disabled={pubBusy} onClick={() => goPublic(true)} className={QUIET}>Withdraw request</button></>
             : <><span className="flex-1">
-                  <b>Only {who} sees your couriers.</b>{kycLocked && <> Finish KYC to go live.</>} After going public, other shippers see a courier when it is cheaper than their own vendors (or always, if they have none).
+                  <b>Only {who} sees these transporters.</b>{kycLocked && <> Finish KYC to go live.</>}{underReview && <> {KYC_REVIEW_MSG}</>} After going public, other shippers see one when it is cheaper than their own vendors (or always, if they have none).
                   {v === 'rejected' && pub?.rejectionReason && <span className="block text-red-700">Last request not approved: {pub.rejectionReason}</span>}
                 </span>
-                <button type="button" disabled={pubBusy || confirmPublic || kycLocked} title={kycLocked ? 'Finish KYC to go live' : undefined} onClick={() => setConfirmPublic(true)} className={PRIMARY}>{'Go public'}</button></>}
+                <button type="button" disabled={pubBusy || confirmPublic || kycLocked} title={kycLocked ? 'Finish KYC to go live' : undefined} onClick={() => (underReview ? showKycReviewWait() : setConfirmPublic(true))} className={PRIMARY}>{'Go public'}</button></>}
           {/* Every shipper will see the current rates, so offer a last look at them before the request goes out. */}
           {confirmPublic && v !== 'pending_public' && (
             <div role="alertdialog" aria-label="Review rates before going public" className="basis-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1b2b] p-3">
@@ -128,22 +112,17 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
 
       <div className="overflow-x-auto bg-white dark:bg-[#0d2438]">
         <table className="w-full min-w-[900px] table-fixed border-collapse text-xs">
-          {/* Fixed widths for the short columns; the spare width goes to Courier, not to gaps after "Private" or "+ Add". */}
           <colgroup>
-            <col className="w-10" /><col /><col className="w-[170px]" /><col className="w-[150px]" /><col className="w-[130px]" />
-            <col className="w-[100px]" /><col className="w-[80px]" /><col className="w-[120px]" /><col className="w-[150px]" />
+            <col /><col className="w-[170px]" /><col className="w-[210px]" /><col className="w-[190px]" /><col className="w-[240px]" /><col className="w-[120px]" />
           </colgroup>
           <thead className="bg-slate-100 dark:bg-[#0b1b2b]">
             <tr>
-              <th className={th} />
-              <th className={th}>Courier</th>
+              <th className={th}>Transporter</th>
               <th className={th}>Status</th>
-              <th className={`${th} text-right`}>Pincodes</th>
+              <th className={th}>Pincodes</th>
               <th className={th}>Rates</th>
-              <th className={th}>Tracking</th>
-              <th className={`${th} text-right`}>People</th>
+              <th className={th}>Tracking link</th>
               <th className={`${th} text-right`}>Open bookings</th>
-              <th className={th} />
             </tr>
           </thead>
           <tbody>
@@ -151,18 +130,13 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
               const missing = missingFor(l);
               const isOpen = open === l._id;
               const openCount = openByLine[l._id] ?? 0;
-              const ratesNeedWork = l.ratesStatus !== 'ok';
+              const hasExtras = l.ownLogin !== false || l.team.length > 0;
               return (
                 <Fragment key={l._id}>
-                  <tr onClick={() => toggle(l._id)} title={isOpen ? undefined : 'Click for pincodes, tracking link, people and login'}
-                    className={`cursor-pointer hover:bg-slate-50 dark:hover:bg-[#0b1b2b] ${isOpen ? 'bg-violet-50/40 dark:bg-[#0b1b2b]' : ''}`}>
-                    <td className={`${td} text-center`}>
-                      <button type="button" aria-label={isOpen ? 'Hide details' : 'Show details'} aria-expanded={isOpen} onClick={(e) => { stop(e); toggle(l._id); }} className="rounded p-1 text-slate-500 hover:bg-slate-100">
-                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </button>
-                    </td>
+                  <tr>
                     <td className={td}>
                       <p className="truncate text-sm font-bold text-slate-900 dark:text-white" title={`Shippers see it as "${l.companyName}"`}>{l.courier || l.companyName}</p>
+                      {hasExtras && <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : l._id)} className={QUIET}>{isOpen ? 'Hide login and people' : 'Login and people'}</button>}
                     </td>
                     <td className={td}>
                       {missing.length > 0 ? state('Not live', BAD, BAD_TXT, `Missing: ${missing.join(', ')}`)
@@ -171,37 +145,26 @@ export default function LinesTable({ lines, openByLine, onChanged, autoOpenId, i
                         : l.listing === 'kyc' ? state('Waiting for KYC', WARN, WARN_TXT, 'Shown to all shippers once your KYC is verified')
                         : state('Live', OK)}
                     </td>
-                    <td className={`${td} whitespace-nowrap text-right tabular-nums`}>
-                      {l.coverage.pincodes > 0
-                        ? <span className="font-semibold text-slate-800 dark:text-white">{l.coverage.pincodes.toLocaleString('en-IN')}</span>
-                        : <span className={`font-semibold ${BAD_TXT}`}>None</span>}
-                    </td>
+                    <td className={td}><PincodesCell line={l} onChanged={onChanged} /></td>
                     <td className={td} title={l.ratesUpdatedAt && l.ratesUpdatedBy ? `Updated ${day(l.ratesUpdatedAt)} by ${l.ratesUpdatedBy.name}` : undefined}>
-                      {l.ratesStatus === 'ok' ? state('OK', OK) : l.ratesStatus === 'stale' ? state('Stale 90+ days', WARN, WARN_TXT) : state('None', BAD, BAD_TXT)}
-                      {hasRatesDraft(l._id) && <span className={`ml-2 text-[11px] font-semibold ${WARN_TXT}`}>Draft unpublished</span>}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {l.ratesStatus === 'ok' && state('OK', OK)}
+                        {l.ratesStatus === 'stale' && state('Stale 90+ days', WARN, WARN_TXT)}
+                        {/* Pincodes come first, so this is the filled button only once they are in. */}
+                        <button type="button" disabled={busy === l._id} onClick={() => manageRates(l)} className={l.ratesStatus === 'none' && l.coverage.pincodes > 0 ? PRIMARY : QUIET}>
+                          {l.ratesStatus === 'none' ? 'Add rates' : l.ratesStatus === 'stale' ? 'Update' : 'Manage'}
+                        </button>
+                        {hasRatesDraft(l._id) && <span className={`text-[11px] font-semibold ${WARN_TXT}`}>Draft unpublished</span>}
+                      </div>
                     </td>
-                    <td className={td}>
-                      {l.trackingLink ? state('Set', OK) : <button type="button" onClick={(e) => { stop(e); toggle(l._id, 'tracking'); }} className={QUIET}>+ Add</button>}
-                    </td>
-                    <td className={`${td} text-right`}>
-                      {l.team.length > 0 ? <span className="font-semibold text-slate-800 dark:text-white">{l.team.length}</span> : <button type="button" onClick={(e) => { stop(e); toggle(l._id, 'people'); }} className={QUIET}>+ Add</button>}
-                    </td>
+                    <td className={td}><TrackingCell line={l} onChanged={onChanged} /></td>
                     <td className={`${td} text-right tabular-nums`}>
-                      {openCount > 0 ? <Link to={`/bookings?courier=${l._id}`} onClick={stop} className="font-bold text-blue-700 hover:underline" title="Open these bookings">{openCount}</Link> : <span className="text-slate-400">0</span>}
-                    </td>
-                    <td className={`${td} text-right`} onClick={stop}>
-                      {/* One filled button only when a required step is missing; otherwise a plain outline. */}
-                      {l.coverage.pincodes === 0
-                        ? <button type="button" onClick={() => toggle(l._id, 'pincodes')} className={PRIMARY}>Upload pincodes</button>
-                        : <button type="button" disabled={busy === l._id} onClick={() => manageRates(l)} className={ratesNeedWork ? PRIMARY : SECONDARY}>{l.ratesStatus === 'none' ? 'Add rates' : l.ratesStatus === 'stale' ? 'Update rates' : 'Manage rates'}</button>}
+                      {openCount > 0 ? <Link to={`/bookings?courier=${l._id}`} className="font-bold text-blue-700 hover:underline" title="Open these bookings">{openCount}</Link> : <span className="text-slate-400">0</span>}
                     </td>
                   </tr>
-                  {isOpen && (
+                  {isOpen && hasExtras && (
                     <tr className="bg-slate-50 dark:bg-[#0b1b2b]">
-                      <td colSpan={9} className={`${GRID} p-3 pl-12`}>
-                        <SetupChecklist line={l} busy={busy === l._id} onManageRates={() => manageRates(l)} />
-                        <LineCard line={l} onChanged={onChanged} focus={focus} />
-                      </td>
+                      <td colSpan={6} className={`${GRID} p-3`}><LineCard line={l} onChanged={onChanged} /></td>
                     </tr>
                   )}
                 </Fragment>

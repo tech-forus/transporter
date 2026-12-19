@@ -26,7 +26,7 @@ import AggregatorBanner from '../components/lines/AggregatorBanner';
 import { API_BASE_URL } from '../config/apiConfig';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
 import { useModalIframePin } from '../hooks/useModalIframePin';
-import { useKyc, useClaimKycBanner } from '../components/KycGate';
+import { useKyc } from '../components/KycGate';
 
 axios.defaults.withCredentials = true;
 
@@ -771,6 +771,12 @@ const trackAwb = async (awb: string, lineId?: string) => {
 
 // `linesMode`: an aggregator organisation's bookings screen (on Courier lines): every courier's bookings in one list, with the same
 // Confirm / Decline / Send LR / box slip / POD / files actions a transporter has. Each action is sent for that booking's courier.
+// "Delhivery V4 Cargo" (or the older "Delhivery (V4 Cargo)") -> "Delhivery".
+const shortLine = (name?: string, org?: string) => {
+  const n = (name || '').replace(/\s*\([^)]*\)\s*$/, '');
+  return org && n.endsWith(` ${org}`) ? n.slice(0, -org.length - 1) : n;
+};
+
 const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) => {
   const { user, isAuthenticated } = useAuth();
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -874,7 +880,6 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   // popup the user had to scroll far down to actually see.
   const { kycDone, openKyc } = useKyc();
   // Bookings shows KYC in its own Finish-setup card, so the gate's strip stays hidden here (not in the aggregator's lines view).
-  useClaimKycBanner(!linesMode);
   const needsRates = needsSetup && !publicEligible;
   const modalPin = useModalIframePin(!!viewingBooking || !!filesBooking || !!declining);
 
@@ -888,7 +893,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
       // instead of silently overriding them.
       const shown = bookings.find((b) => b._id === bookingId)?.transporterAckStatus;
       await axios.patch(`${API_BASE_URL}/api/bookings/${bookingId}/ack`, {
-        transporterId: linesMode ? bookings.find((b) => b._id === bookingId)?.lineId : user._id,
+        transporterId: bookings.find((b) => b._id === bookingId)?.lineId || user._id,
         status,
         ...(shown ? { expectedStatus: shown } : {}),
         ...(reason ? { reason } : {}),
@@ -975,9 +980,11 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   const [courier, setCourier] = useState(() => searchParams.get('courier') || ''); // Courier lines links here with ?courier=<lineId>
   const couriers = useMemo(() => {
     const m = new Map<string, string>();
-    for (const b of bookings) if (b.lineId) m.set(b.lineId, (b.line || '').replace(/\s*\([^)]*\)\s*$/, '') || b.line || 'Courier');
+    for (const b of bookings) if (b.lineId) m.set(b.lineId, shortLine(b.line, user?.companyName) || 'Transporter');
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [bookings]);
+  }, [bookings, user?.companyName]);
+  // Which of your added transporters a booking is for: shown only when the list holds any.
+  const showPartner = linesMode || couriers.length > 0;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const scoped = courier ? bookings.filter((b) => b.lineId === courier) : bookings;
@@ -1040,8 +1047,8 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
         {/* Quiet one-line card in the page's own look (white card, amber dot), not the loud blue banner. */}
         {!linesMode && <GoPublicCard strip />}
         {!linesMode && isAggregator && <div className="mb-5"><AggregatorBanner /></div>}
-        {/* One "Finish setup" card for everything a new carrier still owes: rates and KYC, each one row, one button. */}
-        {!linesMode && (needsRates || !kycDone) && (
+        {/* One "Finish setup" card: rates only. KYC is asked when they choose to go public (or accept a booking). */}
+        {!linesMode && needsRates && (
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 dark:border-indigo-900/40 dark:bg-indigo-900/20">
             <p className="px-4 pt-3 text-sm font-bold text-slate-800 dark:text-white">Finish setup to get bookings</p>
             <ul className="divide-y divide-indigo-100 dark:divide-indigo-900/40">
@@ -1051,14 +1058,6 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                   <Link to={setupPath} className="inline-flex flex-none items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
                     Add rates <ArrowRight size={14} />
                   </Link>
-                </li>
-              )}
-              {!kycDone && (
-                <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-                  <p className="min-w-0 text-sm text-slate-700 dark:text-[#cfe0f0]"><b>Finish KYC</b> <span className="text-slate-500 dark:text-[#8fb0cf]">· Aadhaar or PAN, a live selfie and a few photos. Needed to accept bookings.</span></p>
-                  <button type="button" onClick={openKyc} className={`inline-flex flex-none items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold ${needsRates ? 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
-                    Start KYC
-                  </button>
                 </li>
               )}
             </ul>
@@ -1122,8 +1121,8 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                     <input type="checkbox" aria-label={`Select ${b.bookingCode}`} checked={selected.has(b._id)} onChange={(e) => toggleSelected([b._id], e.target.checked)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-purple-600" />
                   </td>
                   <td className={`${td} whitespace-nowrap font-bold text-slate-900 dark:text-white`}>{b.bookingCode}</td>
-                  {/* Line names are "<courier> (<your org>)": the org part is you, so only the courier is shown (full name on hover). */}
-                  {linesMode && <td className={td} title={b.line || undefined}>{b.line ? b.line.replace(/\s*\([^)]*\)\s*$/, '') || b.line : '—'}</td>}
+                  {/* Line names are "<courier> <your company>": your part is left off (full name on hover). */}
+                  {showPartner && <td className={td} title={b.line || undefined}>{shortLine(b.line, user?.companyName) || '—'}</td>}
                   {/* Company (person's name on hover), and the phone to call while the booking is live (same rule as the pop-up:
                       not on a declined / cancelled one). WhatsApp / e-mail are in the pop-up the row opens. */}
                   <td className={td}>
@@ -1161,7 +1160,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                     {(() => { const s = b.deliveryRating?.score || b.whatsappRating?.score; const c = b.deliveryRating?.comment; return s ? <p className="mt-1 max-w-[220px] truncate text-[11px] text-amber-600 dark:text-amber-300" title={c || undefined}>{'★'.repeat(s)}{'☆'.repeat(5 - s)}{c && <span className="text-slate-500"> · {c}</span>}</p> : null; })()}
                   </td>
                   {/* Looked up, not read first: muted monospace, purple only on hover. */}
-                  {showLr && <td className={`${td} whitespace-nowrap`}>{b.lrNumber ? <button type="button" onClick={(e) => { e.stopPropagation(); trackAwb(b.lrNumber!, linesMode ? b.lineId : undefined); }} title="Track on the courier's site" className="font-mono text-xs text-slate-500 underline-offset-2 hover:text-purple-700 hover:underline dark:text-[#8fb0cf]">{b.lrNumber}</button> : <span className="text-slate-300">—</span>}</td>}
+                  {showLr && <td className={`${td} whitespace-nowrap`}>{b.lrNumber ? <button type="button" onClick={(e) => { e.stopPropagation(); trackAwb(b.lrNumber!, b.lineId); }} title="Track on the courier's site" className="font-mono text-xs text-slate-500 underline-offset-2 hover:text-purple-700 hover:underline dark:text-[#8fb0cf]">{b.lrNumber}</button> : <span className="text-slate-300">—</span>}</td>}
                   {/* While a reply is pending, the reply itself is on the row (Confirm / Decline); the rarer Acknowledge and Details
                       sit under More. On every other row the row click (pop-up) is the action. */}
                   <td className={td} onClick={(e) => e.stopPropagation()}>
@@ -1211,7 +1210,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                           onChange={(e) => toggleSelected(list.map((b) => b._id), e.target.checked)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-purple-600" />
                       </th>
                       <th className={th}>Booking</th>
-                      {linesMode && <th className={th}>Courier</th>}
+                      {showPartner && <th className={th}>Transporter</th>}
                       <th className={th}>Shipper</th>
                       <th className={th}>Route / load</th>
                       <th className={thR}>Freight</th>
@@ -1274,10 +1273,10 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
                       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by booking ID, LR / AWB, shipper, phone or pincode..." aria-label="Search bookings"
                         className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm shadow-sm placeholder-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white" />
                     </div>
-                    {linesMode && couriers.length > 1 && (
-                      <select aria-label="Courier" value={courier} onChange={(e) => setCourier(e.target.value)}
+                    {couriers.length > (linesMode ? 1 : 0) && (
+                      <select aria-label="Transporter" value={courier} onChange={(e) => setCourier(e.target.value)}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:border-[#1d3f5c] dark:bg-[#0d2438] dark:text-white">
-                        <option value="">All couriers</option>
+                        <option value="">All transporters</option>
                         {couriers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                       </select>
                     )}

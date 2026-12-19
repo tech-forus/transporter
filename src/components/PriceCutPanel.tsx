@@ -30,25 +30,23 @@ const PriceCutPanel: React.FC<{ linkId?: string | null; cut: number; onCut: (c: 
   const then = firstShare(insight, cut);
   const pct = (cut / MAX_CUT) * 100;
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="border-t border-slate-100 px-5 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="flex items-center gap-2 text-sm font-bold text-slate-900"><TrendingDown size={16} className="text-[var(--a600,#7c3aed)]" /> Rank higher: cut your zone rates</span>
-        <span className="ml-auto text-lg font-black text-slate-900">{cut > 0 ? `−${cut.toFixed(1)}%` : '0%'}</span>
-        {cut > 0 && <button type="button" onClick={onReset} className="text-xs font-bold text-slate-500 underline underline-offset-2">Reset</button>}
-      </div>
       <input
         type="range" min={0} max={MAX_CUT} step={CUT_STEP} value={cut} aria-label="Cut zone rates by percent"
         onChange={(e) => onCut(Math.round(Number(e.target.value) * 10) / 10)}
         style={{ background: `linear-gradient(to right, var(--a600,#7c3aed) ${pct}%, rgba(100,116,139,0.28) ${pct}%)` }}
-        className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full outline-none [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[var(--a600,#7c3aed)] [&::-webkit-slider-thumb]:shadow [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[var(--a600,#7c3aed)]"
+        className="h-1.5 min-w-40 flex-1 cursor-pointer appearance-none rounded-full outline-none [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[var(--a600,#7c3aed)] [&::-webkit-slider-thumb]:shadow [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[var(--a600,#7c3aed)]"
       />
-      <p className="mt-2 text-sm text-slate-700">
+        <span className="text-lg font-black text-slate-900">{cut > 0 ? `−${cut.toFixed(1)}%` : '0%'}</span>
+        {cut > 0 && <button type="button" onClick={onReset} className="text-xs font-bold text-slate-500 underline underline-offset-2">Reset</button>}
+      </div>
+      <p className="mt-1 text-xs text-slate-700">
         {then !== null && now !== null
           ? <>You would be <b>#1 in about {then}%</b> of searches{cut > 0 ? <> (today {now}%)</> : ''}.</>
           : 'Not enough searches yet to estimate. You can still lower your rates.'}
-      </p>
-      <p className="mt-0.5 text-xs text-slate-500">
-        Drag to see every zone rate change below. You can still edit any cell.{then !== null && ' Estimate from your last 90 days of searches; fixed fees do not change, so the real effect is a little smaller.'}
+        {then !== null && <span className="text-slate-500"> Estimate from your last 90 days of searches; fixed fees do not change, so the real effect is a little smaller.</span>}
       </p>
     </div>
   );

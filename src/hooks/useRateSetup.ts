@@ -32,14 +32,17 @@ export function useRateSetup() {
     Promise.all([
       axios.get(`${API_BASE_URL}/api/transporter/price/me/config`, { withCredentials: true }),
       axios.get(`${API_BASE_URL}/api/transporter/auth/me`, { withCredentials: true }),
+      // Rates saved for partner couriers (guided setup, Add Transporter) count too: the account's own price row stays empty then.
+      axios.get(`${API_BASE_URL}/api/transporter/lines`, { withCredentials: true }).then((r) => r.data?.lines || []).catch(() => []),
     ])
-      .then(([config, me]) => {
+      .then(([config, me, lines]) => {
         const d = config.data?.data || {};
         const isInd = Array.isArray(d.lanes);
         setIndividual(isInd);
-        setHasRates(isInd
+        const partnerRates = (lines as { ratesStatus?: string }[]).some((l) => l.ratesStatus && l.ratesStatus !== 'none');
+        setHasRates(partnerRates || (isInd
           ? d.lanes.length > 0
-          : Object.values(d.zoneRates || {}).some((row: any) => Object.values(row || {}).some((v) => Number(v) > 0)));
+          : Object.values(d.zoneRates || {}).some((row: any) => Object.values(row || {}).some((v) => Number(v) > 0))));
         const t = me.data?.transporter || {};
         setSelfServe(!!t.googleId || t.origin === 'shipper_referral' || t.rateSetupPending === true);
         setIsAggregator(t.orgType === 'aggregator' && !t.parentId);

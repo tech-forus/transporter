@@ -35,7 +35,7 @@ describe('ChargesEditor', () => {
   it('Variable saves a % of freight', () => {
     const onChange = vi.fn();
     render(<ChargesEditor rate={{ ...base, codCharges: { fixed: 0, variable: 2 } }} onChange={onChange} showErrors />);
-    fireEvent.click(screen.getByText('Optional Charges'));
+    fireEvent.click(screen.getByText('Optional Charges')); // closed until opened
     fireEvent.change(within(rowOf('COD / DOD')).getByRole('spinbutton'), { target: { value: '3' } });
     expect(onChange).toHaveBeenLastCalledWith('codCharges', { fixed: 0, variable: 3, perKg: 0 });
   });
@@ -111,5 +111,24 @@ describe('ChargesEditor', () => {
     render(<ChargesEditor rate={{}} onChange={vi.fn()} showErrors />);
     expect(screen.getByText('GST is required')).toBeTruthy();
     expect(screen.queryByText('Handling is required')).toBeNull(); // optional: many carriers charge none
+  });
+});
+
+describe('ODA levels (ODA 1/2/3)', () => {
+  const tiers = { '1': { type: 'per_kg_minimum', perKg: 3, minimum: 450 }, '2': { type: 'per_kg_minimum', perKg: 4, minimum: 1500 }, '3': { type: 'per_kg_minimum', perKg: 5, minimum: 3000 } };
+  it('reads saved levels and writes them back unchanged, keeping bothEnds', () => {
+    const saved = { type: 'per_kg_minimum', perKg: 3, minimum: 450, tiers, bothEnds: true };
+    const s = readOda(saved, undefined);
+    expect(s.tiers).toEqual([{ perKg: 3, minimum: 450 }, { perKg: 4, minimum: 1500 }, { perKg: 5, minimum: 3000 }]);
+    expect(s.bothEnds).toBe(true);
+    const w = writeOda(s).odaCharges;
+    expect(w.tiers).toEqual(tiers);
+    expect(w.bothEnds).toBe(true);
+    expect(w).toMatchObject({ type: 'per_kg_minimum', perKg: 3, minimum: 450 });
+  });
+  it('turning levels off writes the single flat rule again', () => {
+    const s = readOda({ type: 'per_kg_minimum', perKg: 3, minimum: 450, tiers }, undefined);
+    const w = writeOda({ ...s, tiers: undefined }).odaCharges;
+    expect(w.tiers).toBeUndefined();
   });
 });

@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, MapPin, Users, PackageCheck, PieChart } from 'lucide-react';
 import { buildSampleDemand, summarise } from '../lib/demandSample';
 
 import DemandMap from '../components/demand/DemandMap';
-import { useClaimKycBanner } from '../components/KycGate';
+import { useKyc } from '../components/KycGate';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { usePublicStatus } from '../components/GoPublicCard';
+import GoLiveChoices from '../components/GoLiveChoices';
+import { useRateSetup } from '../hooks/useRateSetup';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/apiConfig';
 import { getPincodeCentroid } from '../lib/pincodeCentroid';
@@ -68,10 +70,27 @@ const Stat: React.FC<{ icon: React.ReactNode; value: string; label: string; help
   </div>
 );
 
+const AWAITING_LIVE = 'fc_awaiting_live';
+
 const DashboardPage: React.FC = () => {
   const { status: pubStatus } = usePublicStatus();
   const kycLocked = !!pubStatus?.eligible && pubStatus.kycStatus !== 'verified' && pubStatus.kycStatus !== 'exempt';
-  useClaimKycBanner(); // KYC lives on Bookings ("Finish setup"); the dashboard stays a clean pitch for going public
+  const underReview = !!pubStatus?.eligible && pubStatus.kycStatus === 'submitted';
+  const choosing = !!pubStatus?.eligible && pubStatus.visibility !== 'public' && pubStatus.visibility !== 'pending_public';
+  // Set by the upload flow after saving the public rates: celebrate once.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const celebrate = (location.state as { celebrate?: 'public' | 'pending_public' } | null)?.celebrate;
+  const [popup, setPopup] = useState(false); // opens only from the Go public button
+  const closePopup = useCallback(() => setPopup(false), []);
+  const { needsSetup, setupPath } = useRateSetup();
+  const { openKyc } = useKyc();
+  // Chosen earlier and approved since (KYC verified): say "you're live" once.
+  const [justLive, setJustLive] = useState(false);
+  useEffect(() => {
+    if (pubStatus?.visibility === 'pending_public') localStorage.setItem(AWAITING_LIVE, '1');
+    else if (pubStatus?.visibility === 'public' && localStorage.getItem(AWAITING_LIVE)) { localStorage.removeItem(AWAITING_LIVE); setJustLive(true); }
+  }, [pubStatus?.visibility]);
   const [pin, setPin] = useState('');
   // The pincode they pick up from: the one saved from the rates setup, else the office pincode (same rule as AddPrice, inlined
   // so the dashboard does not pull the Excel parser into its bundle). The login token often has no pincode, so ask the profile.
@@ -166,18 +185,20 @@ const DashboardPage: React.FC = () => {
               ))}
             </div>
           </div>
-          {kycLocked ? (
-            <Link to="/transporter-kyc" title="Finish KYC to go live"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-300 px-5 py-2.5 font-bold text-slate-600 transition hover:bg-slate-300/80 dark:bg-white/15 dark:text-slate-300">
-              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">Finish KYC to go live</span></span> <ArrowRight size={18} />
-            </Link>
-          ) : (
-            <Link to="/go-public" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
-              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">within {fmtKm(radius)} km of {data.origin.city}</span></span> <ArrowRight size={18} />
-            </Link>
+          {choosing && (
+            <button type="button" onClick={() => (needsSetup && kycLocked ? navigate(setupPath, { state: { publish: true } }) : setPopup(true))}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--a600,#7c3aed)] px-5 py-2.5 font-bold text-white shadow-lg transition hover:opacity-90 active:scale-[0.98]">
+              <span className="text-left leading-tight">Go public, reach {reach.shippers.toLocaleString()} shippers<span className="block text-xs font-medium opacity-80">{underReview ? 'KYC under review' : `within ${fmtKm(radius)} km of ${data.origin.city}`}</span></span> <ArrowRight size={18} />
+            </button>
           )}
+          {pubStatus?.eligible && !choosing && <p className="font-bold text-emerald-700 dark:text-emerald-300">{pubStatus.visibility === 'public' ? "You're live" : 'Goes live once KYC is verified'}</p>}
         </div>
       </section>
+      {(celebrate || justLive || (!!pubStatus?.eligible && popup)) && (
+        <GoLiveChoices accountType={pubStatus?.accountType ?? 'business'} kycLocked={kycLocked} underReview={underReview} done={celebrate ?? (choosing ? undefined : pubStatus!.visibility as 'public' | 'pending_public')} already={!celebrate && !justLive && !choosing}
+          onClose={() => { closePopup(); setJustLive(false); if (celebrate) navigate('.', { replace: true, state: null }); }}
+          onNeedKyc={() => { setPopup(false); openKyc(); }} />
+      )}
     </div>
   );
 };

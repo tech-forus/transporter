@@ -118,3 +118,13 @@ describe('COD % of invoice and weight slabs', () => {
     expect(readContractExtras({ ...u, contract: { ...u.contract, service: [] } }).weightSlabs).toBeUndefined();
   });
 });
+
+describe('ODA levels from a document', () => {
+  const tiers = { '1': { type: 'per_kg_minimum', perKg: 3, minimum: 450 }, '2': { type: 'per_kg_minimum', perKg: 4, minimum: 1500 }, '3': { type: 'per_kg_minimum', perKg: 5, minimum: 3000 } };
+  it('keeps ODA 1/2/3 and applies them to the draft', () => {
+    const x = readContractExtras({ pricing: { priceRate: { odaCharges: { tiers } } } });
+    expect(x.oda?.tiers).toEqual(tiers);
+    expect(x.oda).toMatchObject({ type: 'per_kg_minimum', perKg: 3, minimum: 450 }); // flat = ODA 1
+    expect((withContractExtras({ odaCharges: { variable: 0, fixed: 0 } } as Record<string, any>, x).odaCharges as any).tiers).toEqual(tiers);
+  });
+});

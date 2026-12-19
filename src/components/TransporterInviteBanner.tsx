@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Handshake, Mail, PackageCheck, TrendingUp, UserPlus, Users, X } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 import { captureTransporterReferralFromUrl, clearStoredTransporterReferral } from '../utils/referral';
+import { useModalIframePin } from '../hooks/useModalIframePin';
 
 const BENEFITS = [
   { icon: <PackageCheck size={18} />, text: 'Get direct bookings from shippers on the platform' },
@@ -16,6 +17,7 @@ const TransporterInviteBanner: React.FC = () => {
   const [inviter, setInviter] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const startRef = useRef<HTMLButtonElement>(null);
+  const pin = useModalIframePin(open); // centres on the visible screen, not on the auto-height iframe
 
   useEffect(() => {
     const code = captureTransporterReferralFromUrl();
@@ -50,8 +52,8 @@ const TransporterInviteBanner: React.FC = () => {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="transporter-invite-title" className="w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6" style={pin} onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="transporter-invite-title" className="max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
             <div className="relative overflow-hidden bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 px-5 py-5 text-white sm:px-8 sm:py-6">
               <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-amber-500/20 blur-3xl" />
               <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="absolute right-3 top-3 rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white"><X size={20} /></button>

@@ -20,6 +20,10 @@ describe('parseChargeSentence', () => {
     expect(parseChargeSentence('1.5% of invoice')).toEqual({ kind: 'pct', pct: 1.5, basis: 'invoice' });
     expect(parseChargeSentence('Rs. 150')).toEqual({ kind: 'flat', fixed: 150 });
   });
+  it('reads the currency written after the number', () => {
+    expect(parseChargeSentence('8rs per kg or 400rs whichever is higher')).toEqual({ kind: 'per_kg_min', perKg: 8, minimum: 400 });
+    expect(parseChargeSentence('150 rupees')).toEqual({ kind: 'flat', fixed: 150 });
+  });
   it('returns null when unclear', () => {
     expect(parseChargeSentence('')).toBeNull();
     expect(parseChargeSentence('as per actuals')).toBeNull();

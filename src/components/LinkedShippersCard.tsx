@@ -9,7 +9,8 @@ axios.defaults.withCredentials = true;
 
 interface LinkRow { linkId: string; shipperName: string; rateMode: 'shared' | 'custom'; bookingCount?: number; lastBookingAt?: string | null }
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_6.5rem_auto] gap-x-3';
+// Table on wide screens; on a phone each row stacks two cells per line (no sideways scroll).
+const GRID = 'grid grid-cols-2 items-center gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_13rem]';
 const shortDate =(d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 const LinkedShippersCard: React.FC = () => {
@@ -31,24 +32,20 @@ const LinkedShippersCard: React.FC = () => {
 
   return (
     <SectionCard title="Shippers you're linked with">
-      {/* Shipper · bookings · rates — one plain line each; names wrap instead of being cut off. */}
+      <div className={`${GRID} hidden border-b border-slate-200 pb-1 text-xs text-slate-500 dark:border-[#1d3f5c] dark:text-[#8fb0cf] sm:grid`}>
+        <span>Shipper</span><span>Rates</span><span>Bookings</span><span>Last booking</span><span className="text-right">Actions</span>
+      </div>
       <ul className="divide-y divide-slate-100 text-sm dark:divide-[#1d3f5c]">
         {rows.map((r) => (
-          <li key={r.linkId} className={`${GRID} items-center py-1.5`}>
-            <span className="min-w-0 break-words font-semibold text-slate-700 dark:text-white">{r.shipperName}</span>
-            <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">
-              {r.bookingCount ? `${r.bookingCount} booking${r.bookingCount === 1 ? '' : 's'}` : 'No bookings'}
-              {r.lastBookingAt && <span className="block text-slate-400">last {shortDate(r.lastBookingAt)}</span>}
-            </span>
-            <span className="flex flex-wrap items-center justify-end gap-x-2 text-xs">
-              <span className={r.rateMode === 'custom' ? 'text-amber-600' : 'text-slate-400'}>{r.rateMode === 'custom' ? 'Custom rates' : 'Shared rates'}</span>
-              {r.rateMode === 'custom' ? (
-                <>
-                  <Link className="font-semibold text-slate-500 hover:text-blue-600 dark:text-[#8fb0cf]" to={`/profile/rates/edit?linkId=${r.linkId}`}>Edit</Link>
-                  <button className="font-bold text-slate-500" onClick={() => useShared(r.linkId)}>Use shared</button>
-                </>
-              ) : (
-                <Link className="font-semibold text-slate-500 hover:text-blue-600 dark:text-[#8fb0cf]" to={`/profile/rates/edit?linkId=${r.linkId}`}>Customize</Link>
+          <li key={r.linkId} className={`${GRID} gap-y-1 py-2 text-slate-600 dark:text-[#8fb0cf]`}>
+            <span className="col-span-2 min-w-0 break-words font-semibold text-slate-800 dark:text-white sm:col-span-1">{r.shipperName}</span>
+            <span className={r.rateMode === 'custom' ? 'text-amber-600' : ''}>{r.rateMode === 'custom' ? 'Custom rates' : 'Shared rates'}</span>
+            <span>{r.bookingCount || 0}<span className="sm:hidden"> booking{r.bookingCount === 1 ? '' : 's'}</span></span>
+            <span><span className="sm:hidden">Last booking: </span>{r.lastBookingAt ? shortDate(r.lastBookingAt) : '—'}</span>
+            <span className="flex items-center justify-end gap-x-3 whitespace-nowrap sm:gap-x-5">
+              <Link className="font-semibold text-blue-600 hover:underline dark:text-blue-400" to={`/profile/rates/edit?linkId=${r.linkId}`}>{r.rateMode === 'custom' ? 'Edit rates' : 'Customize rates'}</Link>
+              {r.rateMode === 'custom' && (
+                <button type="button" className="text-xs text-slate-500 hover:text-slate-800 dark:text-[#8fb0cf]" onClick={() => useShared(r.linkId)}>Use shared</button>
               )}
             </span>
           </li>

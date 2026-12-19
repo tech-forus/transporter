@@ -13,10 +13,17 @@ type Rate = Record<string, any>;
 export type OdaType = 'per_kg' | 'per_shipment' | 'per_kg_minimum' | 'per_kg_excess' | 'matrix' | 'negotiable';
 export interface Band { minKg: number | null; maxKg: number | null; charge: number }
 export interface MatrixRow { minDist: number | null; maxDist: number | null; bands: Band[] }
+/** One ODA level: billed as max(perKg x weight, minimum). A flat fee is perKg 0 + minimum. */
+export interface OdaTier { perKg: number; minimum: number }
 export interface OdaState {
   enabled: boolean; type: OdaType; custom: boolean;
   rate: number; amount: number; minimum: number; base: number; limit: number; extra: number; matrix: MatrixRow[];
+  /** ODA 1 / 2 / 3 (index 0-2), each priced differently. Pincodes pick a level by their odaTier; saved as odaCharges.tiers. */
+  tiers?: OdaTier[];
+  /** Carrier also bills ODA at the pickup end (odaCharges.bothEnds): kept as saved, never dropped by an edit. */
+  bothEnds?: boolean;
 }
+export const TIER_COUNT = 3;
 
 export const ODA_OPTIONS: { type: OdaType; label: string; blurb: string }[] = [
   { type: 'per_kg', label: 'Per kg', blurb: 'Same rate for every kg.' },
@@ -31,8 +38,30 @@ const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const EMPTY: OdaState = { enabled: false, type: 'per_kg', custom: false, rate: 0, amount: 0, minimum: 0, base: 0, limit: 0, extra: 0, matrix: [] };
 const DEFAULT_MATRIX: MatrixRow[] = [{ minDist: 0, maxDist: null, bands: [{ minKg: 0, maxKg: 100, charge: 0 }, { minKg: 100, maxKg: 500, charge: 0 }, { minKg: 500, maxKg: null, charge: 0 }] }];
 
+const readTiers = (raw: unknown): OdaTier[] | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const t = raw as Rate;
+  const out: OdaTier[] = [];
+  for (let i = 1; i <= TIER_COUNT; i += 1) {
+    const c = t[i] ?? t[String(i)];
+    if (!c || typeof c !== 'object') { out.push({ perKg: 0, minimum: 0 }); continue; }
+    out.push(c.type === 'per_shipment' || c.billingType === 'per_shipment'
+      ? { perKg: 0, minimum: num(c.fixedAmount ?? c.fixed ?? c.minimum ?? c.variable) }
+      : { perKg: num(c.perKg ?? c.variable), minimum: num(c.minimum ?? c.fixed) });
+  }
+  return out.some((x) => x.perKg > 0 || x.minimum > 0) ? out : undefined;
+};
+
 /** Saved odaCharges/odaMatrix → picker state. Shapes the engine bills differently than any option are `custom` (kept untouched). */
 export function readOda(oda: Rate | undefined, odaMatrix: Rate | undefined): OdaState {
+  const { tiers: rawTiers, bothEnds, ...flat } = oda && typeof oda === 'object' ? oda : ({} as Rate);
+  const base = readFlatOda(flat, odaMatrix);
+  const tiers = readTiers(rawTiers);
+  if (tiers && !base.custom && base.type !== 'matrix') return { ...base, enabled: true, type: base.enabled ? base.type : 'per_kg_minimum', tiers, ...(bothEnds === true ? { bothEnds: true } : {}) };
+  return bothEnds === true ? { ...base, bothEnds: true } : base;
+}
+
+function readFlatOda(oda: Rate | undefined, odaMatrix: Rate | undefined): OdaState {
   const o = oda && typeof oda === 'object' ? oda : {};
   const matrix: MatrixRow[] = Array.isArray(odaMatrix?.matrix) && odaMatrix!.matrix.length ? odaMatrix!.matrix
     : Array.isArray(o.matrix) && o.matrix.length && o.matrix[0]?.bands ? o.matrix : [];
@@ -53,6 +82,20 @@ export function readOda(oda: Rate | undefined, odaMatrix: Rate | undefined): Oda
 
 /** Picker state → { odaCharges, odaMatrix }, same shapes as Add Vendor saves. */
 export function writeOda(s: OdaState): { odaCharges: Rate; odaMatrix: Rate } {
+  const w = writeFlatOda(s);
+  const extra: Rate = {};
+  if (s.enabled && s.tiers && !s.custom) {
+    // Levels: the flat rule becomes ODA 1 (what a pincode with no level pays); every level is per kg with a minimum.
+    const t = s.tiers;
+    const tier = (x: OdaTier) => ({ type: 'per_kg_minimum', perKg: x.perKg, minimum: x.minimum });
+    Object.assign(extra, { type: 'per_kg_minimum', billingType: 'per_kg_minimum', perKg: t[0].perKg, minimum: t[0].minimum, variable: t[0].perKg, fixed: t[0].minimum,
+      tiers: Object.fromEntries(t.map((x, i) => [String(i + 1), tier(x)])) });
+  }
+  if (s.enabled && s.bothEnds) extra.bothEnds = true;
+  return Object.keys(extra).length ? { odaCharges: { ...w.odaCharges, ...extra }, odaMatrix: s.tiers ? { type: 'distance_weight_matrix', matrix: [] } : w.odaMatrix } : w;
+}
+
+function writeFlatOda(s: OdaState): { odaCharges: Rate; odaMatrix: Rate } {
   const noMatrix = { type: 'distance_weight_matrix', matrix: [] };
   const base = { mode: 'legacy', matrix: [] as MatrixRow[] };
   if (!s.enabled) return { odaCharges: { ...base, fixed: 0, variable: 0, perKg: 0, minimum: 0, type: 'per_kg', billingType: 'per_kg' }, odaMatrix: noMatrix };
@@ -72,6 +115,7 @@ export function writeOda(s: OdaState): { odaCharges: Rate; odaMatrix: Rate } {
 export function odaSummary(s: OdaState): string {
   if (s.custom) return 'Custom setup';
   if (!s.enabled) return 'No';
+  if (s.tiers) return s.tiers.map((t, i) => `ODA ${i + 1}: ₹${t.perKg}/kg, min ₹${t.minimum}`).join(' · ');
   switch (s.type) {
     case 'per_kg': return `₹${s.rate}/kg`;
     case 'per_shipment': return `₹${s.amount} flat`;
@@ -233,9 +277,32 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
               );
             })}
           </div>
+          {!state.custom && state.type !== 'matrix' && state.type !== 'negotiable' && (
+            <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3 dark:border-[#1d3f5c] dark:bg-white/5">
+              <label className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-white">
+                <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={!!state.tiers}
+                  onChange={(e) => set(e.target.checked
+                    ? { type: 'per_kg_minimum', tiers: [0, 1, 2].map(() => ({ perKg: state.rate || 0, minimum: state.minimum || state.amount || 0 })) }
+                    : { tiers: undefined, bothEnds: undefined })} />
+                Different rates for ODA 1, ODA 2 and ODA 3
+              </label>
+              {state.tiers && (
+                <div className="mt-2 space-y-2">
+                  <p className="text-[12px] text-slate-500">Each pincode in your list says which level it is. A pincode with no level pays ODA 1. Flat fee? Put 0 in per kg.</p>
+                  {state.tiers.map((t, i) => (
+                    <div key={i} className="flex flex-wrap items-end gap-2">
+                      <span className="w-14 pb-2 text-[12px] font-extrabold text-violet-700">ODA {i + 1}</span>
+                      <Field label="Rate" unit="₹/KG" value={t.perKg} onChange={(perKg) => set({ tiers: state.tiers!.map((x, j) => (j === i ? { ...x, perKg } : x)) })} />
+                      <Field label="Minimum" unit="₹" value={t.minimum} onChange={(minimum) => set({ tiers: state.tiers!.map((x, j) => (j === i ? { ...x, minimum } : x)) })} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {(() => {
             const opt = ODA_OPTIONS.find((o) => !state.custom && state.type === o.type);
-            if (!opt) return null;
+            if (!opt || state.tiers) return null;
             return (
               <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 dark:border-[#1d3f5c] dark:bg-white/5">
                 <p className="mb-2 text-[12px] text-slate-500">{opt.blurb}</p>

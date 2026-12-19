@@ -11,11 +11,11 @@ import {
   Truck, Hash, Loader2, ArrowLeft, ArrowRight,
   CheckCircle, CheckCircle2, Building, Phone, Mail, KeyRound, 
   Eye, EyeOff, AlertTriangle, XCircle,
-  Network, ChevronDown, Check, User
+  User
 } from 'lucide-react';
 import WhatsAppIcon from '../components/icons/WhatsAppIcon';
-import { NETWORK_OPTIONS } from '../utils/transporterLogo';
 import { useGSTLookup } from '../hooks/useGSTLookup';
+import { validateGST, isGstinPrefix } from '../utils/gstin';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
 import { GSTConflictPanel } from '../components/GSTConflictPanel';
 import { useAuth } from '../hooks/useAuth';
@@ -28,6 +28,7 @@ import { useModalIframePin } from '../hooks/useModalIframePin';
 import { clearPricingDraft } from '../utils/pricingDraft';
 import { resolveOriginPincode, readWorkbookRows } from '../lib/clientExcelParser';
 import { parsePincodePriceRows } from '../lib/pincodePriceSheet';
+import { parseOdaCell } from '../lib/odaCell';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 
 // --- Type Definitions for State ---
@@ -171,180 +172,7 @@ const InputField: React.FC<InputFieldProps> = ({ id, label, icon, error, require
 
 
 
-/**
- * Tick-wise multi-select for logistics networks — a transporter can be a
- * franchise partner of more than one network at once, so this replaces the
- * old single-pick dropdown with a checkbox list in the same dropdown shell.
- */
-interface NetworkMultiSelectProps {
-  id: string;
-  label: string;
-  icon: React.ReactNode;
-  options: { value: string; label: string }[];
-  value: string[];
-  onChange: (next: string[]) => void;
-  error?: string;
-  disabled?: boolean;
-  required?: boolean;
-}
-const NetworkMultiSelect: React.FC<NetworkMultiSelectProps> = ({ id, label, icon, options, value, onChange, error, disabled = false }) => {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onClickOutside = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, []);
-
-  const toggle = (optValue: string) => {
-    if (disabled) return;
-    // "Independent" can now be ticked alongside actual network picks — no
-    // longer mutually exclusive, just a regular checkbox like the rest.
-    const wasChecked = value.includes(optValue);
-    const next = wasChecked
-      ? value.filter(v => v !== optValue)
-      : [...value, optValue];
-    onChange(next.length > 0 ? next : ['independent']);
-    // Selecting "Other (specify)" closes the dropdown immediately so the
-    // Network Name text field beneath it is revealed right away, instead of
-    // requiring a separate click-outside to dismiss the list first.
-    if (optValue === 'other' && !wasChecked) setOpen(false);
-  };
-
-  // Rendered only for aggregators, whose options exclude "independent": an
-  // empty box must read as empty, not as a choice they cannot make.
-  const picked = options.filter(o => value.includes(o.value)).map(o => o.label);
-  const summary = picked.length ? picked.join(', ') : 'Select the couriers you sell';
-
-  return (
-    <div className="w-full relative" ref={rootRef}>
-      <label htmlFor={id} className="block text-[13px] font-medium text-stone-600 dark:text-[#8fb0cf] mb-1.5">
-        {label}
-      </label>
-      <button
-        type="button"
-        id={id}
-        disabled={disabled}
-        onClick={() => !disabled && setOpen(o => !o)}
-        className={`w-full h-[38px] pl-9 pr-9 border rounded-lg text-[13px] text-left transition-colors duration-150
-          bg-white dark:bg-[#0d2438] text-slate-900 dark:text-white relative
-          focus:outline-none focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400
-          disabled:bg-stone-50 dark:bg-[#08141f] disabled:text-stone-400 dark:text-[#6f93b8] disabled:cursor-not-allowed
-          ${error ? 'border-red-400 ring-1 ring-red-400/30' : 'border-stone-200 dark:border-[#1d3f5c]'}`}
-      >
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-[#6f93b8] pointer-events-none">
-          {icon}
-        </span>
-        <span className="truncate block">{summary}</span>
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-          <ChevronDown size={16} className="text-stone-400 dark:text-[#6f93b8]" />
-        </span>
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -5 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -5 }}
-            className="absolute z-20 mt-1 w-full max-h-64 overflow-y-auto bg-white dark:bg-[#0d2438] border border-stone-200 dark:border-[#1d3f5c] rounded-lg shadow-lg py-1"
-          >
-            {options.map(opt => {
-              const checked = value.includes(opt.value);
-              return (
-                <label
-                  key={opt.value}
-                  className="flex items-center gap-2 px-3 py-2 text-[13px] text-slate-700 dark:text-[#8fb0cf] hover:bg-amber-50 cursor-pointer"
-                >
-                  <span className={`w-4 h-4 flex items-center justify-center rounded border ${checked ? 'bg-amber-500 border-amber-500' : 'border-stone-300 dark:border-[#1d3f5c]'}`}>
-                    {checked && <Check size={12} className="text-white" />}
-                  </span>
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={checked}
-                    onChange={() => toggle(opt.value)}
-                  />
-                  {opt.label}
-                </label>
-              );
-            })}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {error && <motion.p className="mt-1.5 text-xs text-red-600" initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}>{error}</motion.p>}
-      </AnimatePresence>
-    </div>
-  );
-};
-
-
-// --- GST Validation Helper (MOD-36 Checksum from main frontend) ---
-// True while what's typed so far can still become a valid GSTIN (2 digits, 5 letters, 4 digits, letter, 1-9/A-Z, Z, letter/digit).
-const GSTIN_SLOTS = [/\d/, /\d/, /[A-Z]/, /[A-Z]/, /[A-Z]/, /[A-Z]/, /[A-Z]/, /\d/, /\d/, /\d/, /\d/, /[A-Z]/, /[1-9A-Z]/, /Z/, /[0-9A-Z]/];
-const isGstinPrefix = (gst: string): boolean => [...gst].every((ch, i) => GSTIN_SLOTS[i]?.test(ch));
-
-const validateGST = (gst: string): string => {
-  if (!gst) return 'GST number is required';
-  const gstUpper = gst.toUpperCase().replace(/\s+/g, '');
-  if (gstUpper.length !== 15) return 'GST must be exactly 15 characters';
-  if (!/^[A-Z0-9]+$/.test(gstUpper)) return 'GST can only contain letters (A-Z) and digits (0-9)';
-
-  const stateCode = gstUpper.substring(0, 2);
-  const validStateCodes = new Set([
-    '01', '02', '03', '04', '05', '06', '07', '08', '09', '10',
-    '11', '12', '13', '14', '15', '16', '17', '18', '19', '20',
-    '21', '22', '23', '24', '25', '26', '27', '28', '29', '30',
-    '31', '32', '33', '34', '35', '36', '37', '38', '97', '99'
-  ]);
-  if (!validStateCodes.has(stateCode)) {
-    return 'Invalid state code in GST (must be between 01 and 38, 97, or 99)';
-  }
-
-  const panPart = gstUpper.substring(2, 12);
-  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panPart)) {
-    return 'Invalid PAN format in GST (positions 3–12 must be AAAAA9999A)';
-  }
-
-  const entityCode = gstUpper.charAt(12);
-  if (!/^[1-9A-Z]$/.test(entityCode)) {
-    return 'Entity code (position 13) must be a number (1-9) or letter (A-Z)';
-  }
-
-  const defaultChar = gstUpper.charAt(13);
-  if (defaultChar !== 'Z') {
-    return 'Character at position 14 must be Z';
-  }
-
-  const checksumChar = gstUpper.charAt(14);
-  if (!/^[0-9A-Z]$/.test(checksumChar)) {
-    return 'Invalid checksum digit (must be 0–9 or A–Z)';
-  }
-
-  const charset = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  let sum = 0;
-  for (let i = 0; i < 14; i++) {
-    const ch = gstUpper.charAt(i);
-    const charValue = charset.indexOf(ch);
-    if (charValue === -1) return 'GST contains invalid character';
-    const weight = (i % 2 === 0) ? 1 : 2;
-    const product = charValue * weight;
-    const quotient = Math.floor(product / 36);
-    const remainder = product % 36;
-    sum += quotient + remainder;
-  }
-
-  const checksumValue = (36 - (sum % 36)) % 36;
-  const expectedChecksum = charset.charAt(checksumValue);
-  if (checksumChar !== expectedChecksum) {
-    return `GST checksum digit is invalid (expected ${expectedChecksum}, got ${checksumChar})`;
-  }
-
-  return '';
-};
 
 // --- Pincode Prefix to State Database Lookup (Offline Fallback) ---
 const getIndianStateByPincode = (pincode: string): { state: string; city: string } | null => {
@@ -440,7 +268,7 @@ export default function SignUpPage() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [file] = useState<File | null>(null);
-  const [uploadedService, setUploadedService] = useState<{ pincode: number; isOda: boolean; zone: string }[]>([]);
+  const [uploadedService, setUploadedService] = useState<{ pincode: number; isOda: boolean; odaTier?: 1 | 2 | 3; zone: string }[]>([]);
   const [, setIsParsingFile] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   // Step 1's pre-submit duplicate-email/phone check (handleNextStep) — kept
@@ -513,26 +341,6 @@ export default function SignUpPage() {
   // Pincodes Served and Fleet Size stay the same for both.
   // Sign-up is Business only now; the Individual branches below are kept for existing accounts' shared code paths.
   const [accountType] = useState<'business' | 'individual'>('business');
-  // Transporter or aggregator (a business that sells several couriers, e.g. Shipshopy). An invite link can pre-choose it with
-  // ?type=aggregator. An aggregator skips the rate steps: it adds each courier's login next, and each courier brings its own rates.
-  const [orgType, setOrgType] = useState<'transporter' | 'aggregator'>(() => {
-    try {
-      const t = new URLSearchParams(window.location.search).get('type') || sessionStorage.getItem('transporter_signup_org_type');
-      return t === 'aggregator' ? 'aggregator' : 'transporter';
-    } catch { return 'transporter'; }
-  });
-  const isAggregator = orgType === 'aggregator' && accountType === 'business';
-  const chooseOrgType = (t: 'transporter' | 'aggregator') => {
-    setOrgType(t);
-    try { sessionStorage.setItem('transporter_signup_org_type', t); } catch { /* private window */ }
-    // Couriers replace "Independent" for an aggregator; a transporter with nothing ticked is independent again.
-    setFormData((prev) => {
-      const real = prev.networks.filter((n: string) => n !== 'independent');
-      return { ...prev, networks: t === 'aggregator' ? real : (real.length ? real : ['independent']) };
-    });
-  };
-  useEffect(() => { if (orgType === 'aggregator') chooseOrgType('aggregator'); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-
   // Pre-checked by default — unticking blocks "Next". Clicking "Terms & Conditions"
   // opens TermsModal; never a forced full-page gate.
   // Terms are agreed by continuing (notice above the button), so this stays true; kept for the submit guard.
@@ -814,7 +622,7 @@ export default function SignUpPage() {
           .filter(i => i !== pincodeZoneCol && (priceCol === -1 || i < priceCol))
           .pop() ?? -1;
 
-        const parsed: { pincode: number; isOda: boolean; zone: string }[] = [];
+        const parsed: { pincode: number; isOda: boolean; odaTier?: 1 | 2 | 3; zone: string }[] = [];
         const zonePriceMap: Record<string, number> = {};
         const zoneFrequency: Record<string, number> = {};
 
@@ -823,9 +631,7 @@ export default function SignUpPage() {
             const pincode = Number(row[pincodeCol]) || 0;
             const zone = String(row[pincodeZoneCol] ?? '').trim();
             if (pincode > 0 && zone) {
-              const odaRaw = String(row[odaCol] ?? 'false').toLowerCase();
-              const isOda = odaRaw === 'true' || odaRaw === 'yes';
-              parsed.push({ pincode, isOda, zone });
+              parsed.push({ pincode, zone, ...parseOdaCell(row[odaCol] ?? 'false') });
               zoneFrequency[zone] = (zoneFrequency[zone] || 0) + 1;
             }
           }
@@ -1263,10 +1069,6 @@ export default function SignUpPage() {
     const { address, stateName, pincode, ...rest } = newErrors;
     const page1Errors = accountType === 'individual' ? (() => { const { companyName, ...r } = rest; return r; })() : rest;
 
-    if (isAggregator && !formData.networks.some((n: string) => n !== 'independent' && n !== 'other')) {
-      toast.error('Select the couriers you sell.');
-      return;
-    }
 
     // Mark ALL fields as touched to display errors visually
     const allTouched: Record<string, boolean> = {};
@@ -1318,7 +1120,7 @@ export default function SignUpPage() {
 
     // Verify first, rates after: a business account (and an aggregator, which has no rate card of its own) is created
     // here and gets its OTP now; a business then sets its rates on /addprice, logged in (upload or fill manually).
-    if (isAggregator || accountType === 'business') { await handleSubmit(); return; }
+    if (accountType === 'business') { await handleSubmit(); return; }
     setCurrentStep(1);
   };
 
@@ -1422,7 +1224,6 @@ export default function SignUpPage() {
     // "Row 1 (Individual)" in the Step 1 JSX) — tell the backend so it doesn't
     // 400 on gstNo/address/state/pincode/officeStart/officeEnd being blank.
     dataToSubmit.append('accountType', accountType);
-    if (isAggregator) dataToSubmit.append('orgType', 'aggregator');
     // Shipper invite link (?ref=) captured on landing — the server re-validates it.
     const referralCode = getStoredReferral();
     if (referralCode) dataToSubmit.append('referralCode', referralCode);
@@ -1459,7 +1260,7 @@ export default function SignUpPage() {
       // for them. Business accounts still go on to fill in pricing at
       // /addprice, a genuinely separate save step, so their toast stays.
       // Rates come after OTP for a business with no sheet yet (see handleNextStep).
-      const otpNow = accountType === 'individual' || isAggregator || (!file && !extractedService);
+      const otpNow = accountType === 'individual' || (!file && !extractedService);
       if (otpNow) {
         toast.dismiss(toastId);
       } else {
@@ -1473,7 +1274,7 @@ export default function SignUpPage() {
       // accounts skip straight from Delivery Areas to OTP verification
       // (no Price Configuration step exists for them), so Back from there
       // needs to know to return to signup details, not to /addprice.
-      sessionStorage.setItem("transporter_signup_account_type", isAggregator ? 'aggregator' : accountType);
+      sessionStorage.setItem("transporter_signup_account_type", accountType);
 
       // The draft (form data + step) is deliberately KEPT here: the signup is not finished until the price step / OTP is done, and
       // Back from either must reopen the details the user typed, not a blank form. AddPrice's final save and VerifyOtpPage clear it.
@@ -1816,27 +1617,12 @@ export default function SignUpPage() {
                 <div className="p-4 sm:p-6 flex flex-col">
                   {/* Title with the Transporter | Aggregator switch inline; one helper line under it. */}
                   <div className="mb-4">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white">
-                        Create your transporter account
-                      </h2>
-                      {accountType === 'business' && (
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="text-[13px] font-medium text-stone-600 dark:text-[#8fb0cf]">We are a</span>
-                          <div className="inline-flex rounded-lg border border-stone-200 dark:border-[#1d3f5c] bg-stone-50 dark:bg-white/5 p-0.5" role="radiogroup" aria-label="Transporter or aggregator">
-                            {([['transporter', 'Transporter'], ['aggregator', 'Aggregator']] as const).map(([v, label]) => (
-                              <button key={v} type="button" role="radio" aria-checked={orgType === v} onClick={() => chooseOrgType(v)}
-                                className={`px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors ${orgType === v ? 'bg-amber-500 text-white shadow' : 'text-stone-500 dark:text-[#8fb0cf] hover:text-stone-700'}`}>{label}</button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white">
+                      Create your transporter account
+                    </h2>
                     {accountType === 'business' && (
                       <p className="mt-0.5 text-sm text-stone-500 dark:text-[#8fb0cf]">
-                        {orgType === 'aggregator'
-                          ? 'You sell several couriers: pick them below, each gets its own login and rates.'
-                          : 'You run your own vehicles or network. Enter your GST and we\'ll fill the rest.'}
+                        You run your own vehicles or network. Enter your GST and we'll fill the rest.
                       </p>
                     )}
                   </div>
@@ -1945,44 +1731,6 @@ export default function SignUpPage() {
                               below sets formData.companyName from data.legalName), but kept
                               editable here in case the registered legal name needs a tweak. */}
                           <InputField id="companyName" label="Company name" icon={<Building size={16} />} maxLength={100} placeholder="Fetched from GST" value={formData.companyName} onChange={handleFormChange} onBlur={handleBlur} onKeyDown={handleEnterToNext('companyContactName')} error={touched.companyName ? errors.companyName : undefined} required />
-                          {/* Third slot: an aggregator's "Couriers you sell" (required, checked in handleNextStep).
-                              A transporter isn't asked its network on sign-up any more: it stays at the
-                              default ['independent'] and is editable later. Its slot goes to Contact person. */}
-                          {isAggregator && (
-                          <div className="w-full sm:col-span-2">
-                            <NetworkMultiSelect
-                              id="networks"
-                              label="Couriers you sell"
-                              icon={<Network size={16} />}
-                              options={NETWORK_OPTIONS.filter((o) => o.value !== 'independent')}
-                              value={formData.networks}
-                              onChange={(next) => setFormData(prev => ({ ...prev, networks: next }))}
-                              required
-                            />
-                            <AnimatePresence>
-                              {formData.networks.includes('other') && (
-                                <motion.div
-                                  initial={{ opacity: 0, height: 0 }}
-                                  animate={{ opacity: 1, height: 'auto' }}
-                                  exit={{ opacity: 0, height: 0 }}
-                                  className="mt-2 overflow-hidden"
-                                >
-                                  <InputField
-                                    id="networkOther"
-                                    label="Network Name"
-                                    icon={<Building size={16} />}
-                                    placeholder="Enter your network / franchise name"
-                                    maxLength={40}
-                                    value={formData.networkOther}
-                                    onChange={handleFormChange}
-                                    onBlur={handleBlur}
-                                    error={touched.networkOther ? errors.networkOther : undefined}
-                                  />
-                                </motion.div>
-                              )}
-                            </AnimatePresence>
-                          </div>
-                          )}
                           {contactPersonField}
                           {/* Phone, with WhatsApp as a tick under it (same number by default). */}
                           <div className="w-full">

@@ -2,9 +2,10 @@
 // and ONE price per kg for that zone, measured from the transporter's own origin zone. Read here without any AI: it gives
 //   * the service area (pincode -> zone, ODA), and
 //   * one price per destination zone, which becomes one ROW of the zone-rate table (from the origin zone to each zone).
+// ODA cell: yes/no or a level (ODA 1/2/3), see odaCell.ts.
 // Returns null when the sheet is not of this kind, so the other readers get their turn.
 export interface PincodePriceSheet {
-  service: { pincode: number; zone: string; isOda: boolean }[];
+  service: { pincode: number; zone: string; isOda: boolean; odaTier?: 1 | 2 | 3 }[];
   destinationPrices: Record<string, number>;
   /** Zones in the order they first appear. */
   zones: string[];
@@ -16,10 +17,12 @@ export interface PincodePriceSheet {
   skipped: number;
 }
 
+import { parseOdaCell, isOdaColumn } from './odaCell';
+
 const norm = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z]/g, '');
 const isPincodeHeader = (h: string) => h === 'pincode' || h === 'pin' || h === 'pincodes' || h === 'deliverypincode' || h === 'destinationpincode';
 const isZoneHeader = (h: string) => h === 'zone' || h === 'zones' || h === 'destinationzone';
-const isOdaHeader = (h: string) => h === 'oda' || h === 'isoda' || h === 'odaflag';
+const isOdaHeader = isOdaColumn;
 const isPriceHeader = (h: string) => /(price|rate|perkg)/.test(h) && !h.includes('oda') && !/(pin|zone)/.test(h);
 
 export function parsePincodePriceRows(rows: unknown[][]): PincodePriceSheet | null {
@@ -45,7 +48,8 @@ export function parsePincodePriceRows(rows: unknown[][]): PincodePriceSheet | nu
     if (!/^[1-9]\d{5}$/.test(pin) || !zone || !(price > 0) || !Number.isFinite(price)) { skipped += 1; continue; }
     if (seen.has(Number(pin))) continue; // the same pincode twice: the first row counts
     seen.add(Number(pin));
-    service.push({ pincode: Number(pin), zone, isOda: col.oda >= 0 && /^(yes|y|true|1)$/i.test(String(r[col.oda] ?? '').trim()) });
+    const oda = col.oda >= 0 ? parseOdaCell(r[col.oda]) : { isOda: false };
+    service.push({ pincode: Number(pin), zone, ...oda });
     if (!prices.has(zone)) { prices.set(zone, new Map()); zones.push(zone); }
     const m = prices.get(zone)!;
     m.set(price, (m.get(price) || 0) + 1);

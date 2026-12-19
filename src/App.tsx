@@ -20,6 +20,7 @@ import NotificationsPage from './pages/NotificationsPage';
 import LinesPage from './pages/LinesPage';
 import AggregatorDashboardPage from './pages/AggregatorDashboardPage';
 import AddPrice from './pages/AddPrice';
+import OnboardPage from './pages/OnboardPage';
 import VerifyOtpPage from './pages/VerifyOtpPage';
 import TransporterKycPage from './pages/TransporterKycPage';
 import FleetPage from './pages/FleetPage';
@@ -31,7 +32,6 @@ import ReferralBanner from './components/ReferralBanner';
 import TransporterInviteBanner from './components/TransporterInviteBanner';
 import InviteTransportersPage from './pages/InviteTransportersPage';
 import ReferralAttachGate from './components/ReferralAttachGate';
-import GoPublicPage from './pages/GoPublicPage';
 import DashboardPage from './pages/DashboardPage';
 import RatesEditorPage from './pages/RatesEditorPage';
 import SetupLanesPage from './pages/SetupLanesPage';
@@ -108,7 +108,7 @@ const TransporterProfileGate: React.FC = () => {
       firstNameHint=""
       // loginWithToken (inside the modal) already cleared profileComplete, unmounting this. Next comes the
       // same rates step normal signup has: AddPrice for Business, the lane step for owner-operators.
-      onComplete={(accountType, orgType) => navigate(pathAfterProfile(accountType, orgType), { replace: true })}
+      onComplete={(accountType) => navigate(pathAfterProfile(accountType), { replace: true })}
     />
   );
 };
@@ -124,7 +124,7 @@ const RouteErrorBoundary: React.FC<React.PropsWithChildren> = ({ children }) => 
 // own routes (invite codes kept). Short invite links (/r /t /m) land on /transporter-signup and follow it. The privacy and delete-account
 // pages are NOT handled here and stay where they are. Embedded (website/app) never redirects.
 const WEBSITE_ORIGIN = 'https://freightcompare.ai';
-const APP_PAGE = /^\/(dashboard|go-public|setup\/lanes|profile|invite|bidding|bookings|lines|notifications|track|mis-bills|transporter-kyc|addprice)(\/|$)/;
+const APP_PAGE = /^\/(dashboard|go-public|setup\/lanes|profile|invite|bidding|bookings|lines|notifications|track|mis-bills|transporter-kyc|addprice|onboard)(\/|$)/;
 
 const HostNavigationListener: React.FC = () => {
   const navigate = useNavigate();
@@ -223,7 +223,7 @@ function App() {
               Footer stay visible and usable while a blocked transporter sees
               only the page body blurred behind the KYC wizard overlay. */}
           <Route path="/dashboard" element={<DashboardRedirect />} />
-          <Route path="/go-public" element={<PrivateRoute><MainLayout fillScreen><KycGate><GoPublicPage /></KycGate></MainLayout></PrivateRoute>} />
+          <Route path="/go-public" element={<Navigate to="/overview" replace />} />
           {/* First-time lane setup — outside KycGate, like /addprice, so rates come before KYC as in normal signup. */}
           <Route path="/setup/lanes" element={<PrivateRoute><MainLayout><SetupLanesPage /></MainLayout></PrivateRoute>} />
           <Route path="/profile/rates/edit" element={<PrivateRoute><MainLayout><KycGate><RatesEditorPage /></KycGate></MainLayout></PrivateRoute>} />
@@ -236,11 +236,13 @@ function App() {
           <Route path="/overview" element={<PrivateRoute><MainLayout><KycGate><DashboardPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/bookings" element={<PrivateRoute><MainLayout><KycGate><BookingsSwitch /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/lines" element={<PrivateRoute><MainLayout><KycGate><LinesPage /></KycGate></MainLayout></PrivateRoute>} />
+          <Route path="/lines/new" element={<PrivateRoute><MainLayout><KycGate><LinesPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/notifications" element={<PrivateRoute><MainLayout><NotificationsPage /></MainLayout></PrivateRoute>} />
           <Route path="/track" element={<PrivateRoute><MainLayout><TrackPage /></MainLayout></PrivateRoute>} />
           <Route path="/mis-bills" element={<PrivateRoute><MainLayout><KycGate><MisDisputesPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/transporter-kyc" element={<PrivateRoute><MainLayout><TransporterKycPage /></MainLayout></PrivateRoute>} />
           <Route path="/addprice" element={<MainLayout><AddPrice /></MainLayout>} />
+          <Route path="/onboard" element={<PrivateRoute><MainLayout><OnboardPage /></MainLayout></PrivateRoute>} />
           <Route path="/transporter-verify-otp" element={<MainLayout><VerifyOtpPage /></MainLayout>} />
         </Routes>
         </RouteErrorBoundary>

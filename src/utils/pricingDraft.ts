@@ -66,7 +66,7 @@ export function clearPricingDraft() {
   for (const key of [PRICE_KEY, ZONE_KEY, EXTRACTED_KEY, TOUCHED_KEY, OWNER_KEY, ZONE_PINCODES_KEY]) remove(key);
 }
 
-export type ZonePincode = { pincode: number; zone: string; isOda: boolean };
+export type ZonePincode = { pincode: number; zone: string; isOda: boolean; odaTier?: 1 | 2 | 3 };
 
 /** Keeps the pincodes picked in the zone picker, so leaving the page and coming back does not lose them. */
 export function saveZonePincodes(list: ZonePincode[]) {
@@ -78,7 +78,7 @@ export function loadZonePincodes(): ZonePincode[] {
   try {
     const parsed = JSON.parse(read(ZONE_PINCODES_KEY) || '[]');
     return Array.isArray(parsed)
-      ? parsed.filter((e) => e && Number.isFinite(Number(e.pincode)) && typeof e.zone === 'string' && e.zone.length > 0).map((e) => ({ pincode: Number(e.pincode), zone: e.zone, isOda: !!e.isOda }))
+      ? parsed.filter((e) => e && Number.isFinite(Number(e.pincode)) && typeof e.zone === 'string' && e.zone.length > 0).map((e) => ({ pincode: Number(e.pincode), zone: e.zone, isOda: !!e.isOda, ...([1, 2, 3].includes(Number(e.odaTier)) ? { odaTier: Number(e.odaTier) as 1 | 2 | 3 } : {}) }))
       : [];
   } catch { return []; }
 }
