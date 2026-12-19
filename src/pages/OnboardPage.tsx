@@ -229,12 +229,6 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
           )}
           <button type="button" className={primary} disabled={!files.length} onClick={() => step({}, files)}>Continue</button>
           <button type="button" className={`${muted} w-full underline`} onClick={() => (onManual ? onManual() : navigate('/addprice'))}>I don't have documents — enter details manually</button>
-          {import.meta.env.DEV && (
-            <div className="flex items-center gap-2 border-t border-dashed pt-2">
-              <span className={muted}>DEV preview:</span>
-              <button type="button" className="rounded border px-2 py-1 text-xs font-bold" onClick={() => { import('./onboardResultPreview').then((m) => { setResult(m.PREVIEW_RESULT); setPhase('rates'); }); }}>Review screen (zone rates)</button>
-            </div>
-          )}
         </div>
       )}
 
