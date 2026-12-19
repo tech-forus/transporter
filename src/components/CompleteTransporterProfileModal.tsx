@@ -12,7 +12,7 @@
 // computation from watch() is transiently true for one render even on a
 // fully-successful GST lookup, mounting AddressAutosuggest and firing its
 // current-location side effects unexpectedly).
-import OrgTypeAndNetworks, { type OrgType } from './OrgTypeAndNetworks';
+import { type OrgType } from './OrgTypeAndNetworks';
 import React, { useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { motion } from 'framer-motion';
@@ -32,9 +32,8 @@ axios.defaults.withCredentials = true; // same established pattern as ProfilePag
 
 type FormValues = {
   accountType: 'business' | 'individual';
-  // Asked on this step like on the e-mail sign-up: aggregator or transporter, and the networks / couriers.
+  // Not asked on this step any more (no Transporter/Aggregator switch, no network picker); an aggregator invite still arrives as ?type=aggregator.
   orgType: OrgType;
-  networks: string[];
   gstNo: string;
   companyName: string;
   address: string;
@@ -124,7 +123,6 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
       accountType: 'business',
       // An invite for an aggregator (?type=aggregator) arrives with "Aggregator" already chosen.
       orgType: new URLSearchParams(window.location.search).get('type') === 'aggregator' ? 'aggregator' : 'transporter',
-      networks: [],
       gstNo: '', companyName: '', address: '', state: '', pincode: '',
       officeStart: '09:00', officeEnd: '18:00',
       phone: '', whatsapp: '', sameAsPhone: true,
@@ -340,7 +338,6 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
         }
         payload.whatsapp = data.whatsapp;
         payload.orgType = data.orgType;
-        payload.networks = data.networks || [];
         payload.gstNo = data.gstNo;
         payload.companyName = data.companyName;
         payload.address = data.address;
@@ -444,15 +441,6 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
           {modalStep === 'details' && (
             <>
             {/* Individual (no GST) accounts are not onboarded: every signup is a GST-backed business. */}
-            {!isIndividualValue && (
-              <OrgTypeAndNetworks
-                orgType={watch('orgType') || 'transporter'}
-                networks={watch('networks') || []}
-                onOrgType={(t) => setValue('orgType', t)}
-                onNetworks={(n) => setValue('networks', n)}
-              />
-            )}
-
             {/* Website: GST first (it autofills the company name below). The app keeps its original order. */}
             {!IS_WEB && companyField}
             {!isIndividualValue && (IS_WEB ? <>{gstField}{gstCard}</> : <>{gstCard}{gstField}</>)}
