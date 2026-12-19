@@ -1,8 +1,9 @@
 // Reads a courier's serviceability sheet (which pincodes it serves) in the browser: columns "Pincode", "Zone" and, optionally,
 // "ODA" / "isOda", in any spelling or order. Never throws: a file it cannot read comes back as { error }.
 import * as XLSX from 'xlsx';
+import { parseOdaCell, isOdaColumn } from './odaCell';
 
-export interface ServiceRow { pincode: string; zone: string; isOda: boolean }
+export interface ServiceRow { pincode: string; zone: string; isOda: boolean; odaTier?: 1 | 2 | 3 }
 export type ParsedService = { rows: ServiceRow[] } | { error: string };
 
 const norm = (h: unknown) => String(h ?? '').toLowerCase().replace(/[^a-z]/g, '');
@@ -16,14 +17,14 @@ export function parseServiceabilitySheet(data: ArrayBuffer): ParsedService {
     const header = (grid[0] || []).map(norm);
     const p = col(header, 'pincode', 'pin', 'pincodes');
     const z = col(header, 'zone', 'zones');
-    const o = col(header, 'oda', 'isoda');
+    const o = header.findIndex(isOdaColumn);
     if (p < 0 || z < 0) return { error: 'The sheet needs a "Pincode" column and a "Zone" column.' };
     const rows: ServiceRow[] = [];
     for (const r of grid.slice(1)) {
       const pincode = String(r[p] ?? '').trim();
       const zone = String(r[z] ?? '').trim();
       if (!pincode && !zone) continue;
-      rows.push({ pincode, zone, isOda: o >= 0 && /^(true|yes|y|1)$/i.test(String(r[o] ?? '').trim()) });
+      rows.push({ pincode, zone, ...(o >= 0 ? parseOdaCell(r[o]) : { isOda: false }) });
     }
     return rows.length ? { rows } : { error: 'No pincodes found in the sheet.' };
   } catch {

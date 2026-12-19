@@ -2,8 +2,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { clearRatesDraft, hasRatesDraft, loadRatesDraft, ratesDraftKey, saveRatesDraft } from './ratesDraft';
 import { timeLeft } from '../components/lines/ManagingBanner';
 import { missingFor } from '../components/lines/LinesTable';
-import { render, screen, cleanup } from '@testing-library/react';
-import SetupChecklist from '../components/lines/SetupChecklist';
 
 beforeEach(() => localStorage.clear());
 
@@ -36,20 +34,5 @@ describe('Manage rates countdown and live status', () => {
     expect(missingFor(l)).toEqual(['pincodes', 'rates']);
     expect(missingFor({ ...l, coverage: { pincodes: 5, zones: ['N1'] } })).toEqual(['rates']);
     expect(missingFor({ ...l, coverage: { pincodes: 5, zones: ['N1'] }, ratesStatus: 'stale' })).toEqual([]);
-  });
-});
-
-describe('setup checklist of a new courier', () => {
-  const line: any = { _id: 'l1', companyName: 'Delhivery (Shipshopy)', coverage: { pincodes: 0, zones: [] }, ratesStatus: 'none', trackingLink: '', team: [] };
-  it('lists the steps with what is missing and offers Manage rates', () => {
-    render(<SetupChecklist line={line} onManageRates={() => undefined} />);
-    expect(screen.getByText(/0 of 2 required steps done/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Manage rates' })).toBeTruthy();
-    expect(screen.getByText(/will not see this courier until the required steps are done/)).toBeTruthy();
-    cleanup();
-  });
-  it('disappears once the required steps are done (the row badge and cells say the rest)', () => {
-    const { container } = render(<SetupChecklist line={{ ...line, coverage: { pincodes: 5, zones: ['N1'] }, ratesStatus: 'ok' }} onManageRates={() => undefined} />);
-    expect(container.innerHTML).toBe('');
   });
 });

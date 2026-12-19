@@ -36,6 +36,20 @@ describe('useRateSetup', () => {
   });
 });
 
+describe('partner rates', () => {
+  it('rates saved for a partner courier count: no "set up rates" nudge any more', async () => {
+    get.mockImplementation(((url: string) => {
+      if (String(url).includes('/price/me/config')) return Promise.resolve({ data: { data: { zoneRates: {} } } });
+      if (String(url).includes('/transporter/lines')) return Promise.resolve({ data: { lines: [{ courier: 'Delhivery', ratesStatus: 'ok' }] } });
+      return Promise.resolve({ data: { transporter: { googleId: 'g1', orgType: 'transporter' } } });
+    }) as never);
+    const { result } = renderHook(() => useRateSetup());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.hasRates).toBe(true);
+    expect(result.current.needsSetup).toBe(false);
+  });
+});
+
 describe('where the Google profile step sends you next', () => {
   it('a business transporter goes to its rates, an owner-operator to its lanes, an aggregator to its courier lines', () => {
     expect(pathAfterProfile('business', 'transporter')).toBe('/addprice');

@@ -3,6 +3,14 @@ import { SlidersHorizontal, Upload, Copy, Trash2, AlertCircle, CheckCircle2, X, 
 import toast from "react-hot-toast";
 import { useModalIframePin } from "../hooks/useModalIframePin";
 
+export interface ZonePincodeEntry {
+  pincode: number;
+  isOda: boolean;
+  /** ODA level 1-3 from the carrier's list (prices through odaCharges.tiers). */
+  odaTier?: 1 | 2 | 3;
+  zone: string;
+}
+
 interface ZoneRateMatrixProps {
   zoneLabels: string[];
   zoneRates: number[][];
@@ -15,7 +23,8 @@ interface ZoneRateMatrixProps {
   // actually be removed instead of being stuck forever.
   onRemoveZone?: (index: number) => void;
   title?: string;
-  subtitle?: React.ReactNode;
+  /** The served pincodes, counted per destination zone under each rate. */
+  pincodeData?: ZonePincodeEntry[];
   // Zone the transporter picks up from. Its row is always shown, even while still empty.
   originZone?: string | null;
   /** Lets the "rates start elsewhere" warning open the pickup pincode field. */
@@ -24,8 +33,9 @@ interface ZoneRateMatrixProps {
 
 const MENU_ITEM = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50";
 
-export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, onRemoveZone, title, subtitle, originZone, onChangePickup }: ZoneRateMatrixProps) {
+export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, onRemoveZone, title, pincodeData = [], originZone, onChangePickup }: ZoneRateMatrixProps) {
   const [showGrid, setShowGrid] = useState(false);
+  const [showCounts, setShowCounts] = useState(false); // pincode and ODA counts, closed until asked for
   const [menuOpen, setMenuOpen] = useState(false);
   const [mismatchOk, setMismatchOk] = useState(false);
   const lastCardRow = useRef(-1);
@@ -132,7 +142,10 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
   lastCardRow.current = cardRow;
   const cardView = cardRow >= 0 && !!zoneRates[cardRow] && !showGrid && !expanded && confirmedRows.size === 0;
   const startsElsewhere = cardRow >= 0 && originIdx >= 0 && cardRow !== originIdx && dataRows.includes(cardRow) && !mismatchOk;
-  const standardZones = zoneLabels.every(z => /^(N|S|E|W|C|NE|X)\d$/.test(z));
+  const countFor = (zone: string) => {
+    const list = pincodeData.filter(e => e.zone === zone);
+    return { pins: list.length, oda: list.filter(e => e.isOda).length };
+  };
 
   const handleKeyDown = (i: number, j: number, e: KeyboardEvent<HTMLInputElement>) => {
     let nextI = i;
@@ -320,15 +333,9 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
           {title && (
             <div className="flex items-center gap-2">
               <SlidersHorizontal size={18} className="text-blue-600 flex-shrink-0" />
-              <h2 className="text-base font-semibold text-slate-800 dark:text-white">{title}</h2>
+              <h2 className="text-base font-semibold text-slate-800 dark:text-white">{cardView ? <>Rates from {zoneLabels[cardRow]}, ₹ per kg</> : title}</h2>
             </div>
           )}
-          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
-          <p className="mt-0.5 text-xs text-slate-500">
-            {standardZones
-              ? "Standard FreightCompare zones. Your contract's zones are matched to them, so shippers see your correct price."
-              : "Your quote's own zones. Every pincode is priced by them, so shippers see your correct price."}
-          </p>
         </div>
         <div className="relative flex-shrink-0">
           <button
@@ -558,34 +565,52 @@ export default function ZoneRateMatrix({ zoneLabels, zoneRates, onRatesChange, o
       )}
 
       {cardView ? (
-        <div>
-          <p className="mb-2 text-sm text-slate-700 dark:text-white">From <b>{zoneLabels[cardRow]}</b> to each zone, ₹ per kg</p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
-            {activeZoneIndices.map(j => {
-              const val = zoneRates[cardRow][j];
-              return (
-                <label key={zoneLabels[j]} className={`block rounded-lg border px-2.5 py-1.5 focus-within:border-blue-500 ${val ? 'border-slate-200 bg-white' : 'border-dashed border-slate-200 bg-slate-50'}`}>
-                  <span className="block truncate text-xs font-semibold text-slate-500" title={zoneLabels[j]}>{zoneLabels[j]}</span>
-                  <input
-                    ref={el => {
-                      if (!inputRefs.current[cardRow]) inputRefs.current[cardRow] = [];
-                      inputRefs.current[cardRow][j] = el;
-                    }}
-                    aria-label={`Rate from ${zoneLabels[cardRow]} to ${zoneLabels[j]}`}
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    max={CELL_MAX}
-                    placeholder="—"
-                    value={val || ''}
-                    onChange={(e) => handleCellChange(cardRow, j, e.target.valueAsNumber || 0)}
-                    onFocus={(e) => e.target.select()}
-                    className="w-full bg-transparent text-lg font-semibold text-slate-800 focus:outline-none"
-                  />
-                </label>
-              );
-            })}
+        // One table: a column per destination zone. On a phone the same cells stack into one row per zone.
+        <div className="flex flex-col divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 sm:flex-row sm:divide-x sm:divide-y-0 sm:overflow-x-auto dark:divide-[#1d3f5c] dark:border-[#1d3f5c]">
+          <div aria-hidden="true" className="hidden flex-none bg-slate-50 text-xs font-semibold text-slate-500 sm:block dark:bg-white/5">
+            <div className="flex h-9 items-center border-b border-slate-200 px-3 dark:border-[#1d3f5c]">To</div>
+            <div className="flex h-12 items-center px-3">₹ per kg</div>
+            {pincodeData.length > 0 && <button type="button" aria-expanded={showCounts} onClick={() => setShowCounts(o => !o)} className="flex h-7 w-full items-center gap-1 whitespace-nowrap border-t border-slate-200 px-3 hover:text-slate-900 dark:border-[#1d3f5c] dark:hover:text-white">Pincodes & ODA <ChevronDown size={13} className={showCounts ? 'rotate-180' : ''} /></button>}
+            {pincodeData.length > 0 && showCounts && <><div className="flex h-7 items-center border-t border-slate-200 px-3 font-normal dark:border-[#1d3f5c]">Pincodes</div><div className="flex h-7 items-center whitespace-nowrap border-t border-slate-200 px-3 font-normal dark:border-[#1d3f5c]">ODA (extra charge)</div></>}
           </div>
+          {activeZoneIndices.map(j => {
+            const val = zoneRates[cardRow][j];
+            const { pins, oda } = countFor(zoneLabels[j]);
+            return (
+              <label key={zoneLabels[j]} className="flex items-center gap-2 px-3 py-1 sm:min-w-[84px] sm:flex-1 sm:flex-col sm:gap-0 sm:p-0 sm:text-center">
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-600 sm:flex sm:h-9 sm:w-full sm:flex-none sm:items-center sm:justify-center sm:border-b sm:border-slate-200 sm:bg-slate-50 dark:text-[#a6c1db] dark:sm:border-[#1d3f5c] dark:sm:bg-white/5" title={zoneLabels[j]}>{zoneLabels[j]}</span>
+                <input
+                  ref={el => {
+                    if (!inputRefs.current[cardRow]) inputRefs.current[cardRow] = [];
+                    inputRefs.current[cardRow][j] = el;
+                  }}
+                  aria-label={`Rate from ${zoneLabels[cardRow]} to ${zoneLabels[j]}`}
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={CELL_MAX}
+                  placeholder="—"
+                  value={val || ''}
+                  onChange={(e) => handleCellChange(cardRow, j, e.target.valueAsNumber || 0)}
+                  onFocus={(e) => e.target.select()}
+                  onKeyDown={(e) => {
+                    // One row of destinations: Enter and the arrows move across, not up or down.
+                    const step = e.key === 'Enter' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    inputRefs.current[cardRow]?.[activeZoneIndices[activeZoneIndices.indexOf(j) + step]]?.focus();
+                  }}
+                  className={`h-10 w-20 rounded-md border border-slate-300 text-center text-xl font-bold tabular-nums text-slate-900 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 sm:m-1 sm:w-[calc(100%-0.5rem)] dark:border-[#1d3f5c] dark:text-white ${val ? 'bg-white dark:bg-transparent' : 'bg-amber-50 dark:bg-amber-900/20'}`}
+                />
+                {pincodeData.length > 0 && <span aria-hidden="true" className="hidden h-7 w-full border-t border-slate-200 sm:block dark:border-[#1d3f5c]" />}
+                {pincodeData.length > 0 && showCounts && <>
+                  <span className="w-16 text-right text-xs tabular-nums text-slate-500 sm:flex sm:h-7 sm:w-full sm:items-center sm:justify-center sm:border-t sm:border-slate-200 dark:sm:border-[#1d3f5c]">{pins.toLocaleString('en-IN')}<span className="sm:hidden"> pins</span></span>
+                  <span className="w-16 text-right text-xs tabular-nums text-slate-500 sm:flex sm:h-7 sm:w-full sm:items-center sm:justify-center sm:border-t sm:border-slate-200 dark:sm:border-[#1d3f5c]">{oda.toLocaleString('en-IN')}<span className="sm:hidden"> ODA</span></span>
+                </>}
+              </label>
+            );
+          })}
+          {pincodeData.length > 0 && <button type="button" aria-expanded={showCounts} onClick={() => setShowCounts(o => !o)} className="px-3 py-2 text-left text-xs font-semibold text-slate-600 underline sm:hidden dark:text-[#a6c1db]">{showCounts ? 'Hide' : 'Show'} pincodes & ODA</button>}
         </div>
       ) : (
         <>

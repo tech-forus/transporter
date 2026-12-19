@@ -97,7 +97,6 @@ export default function VerifyOtpPage() {
       const { data } = await http.post('/api/transporter/auth/verify-otp', payload);
       if (data.token) {
         const signupType = sessionStorage.getItem('transporter_signup_account_type');
-        const wasAggregator = signupType === 'aggregator';
         // A business verified before its rates (OTP first) goes on to add them, logged in.
         const ratesNext = signupType === 'business' && data.transporter?.rateSetupPending === true;
         loginWithToken(data.token);
@@ -109,8 +108,7 @@ export default function VerifyOtpPage() {
         sessionStorage.removeItem('transporter_signup_phone');
         toast.success(data.message || 'Verified! Welcome aboard.');
         // Invited (referral) signups get the "go public" offer first; everyone else goes straight to the dashboard.
-        // An aggregator's next step is adding its couriers; invited signups get the "go public" offer first; everyone else the dashboard.
-        navigate(wasAggregator ? '/lines' : ratesNext ? '/addprice' : data.transporter?.origin === 'shipper_referral' ? '/go-public' : '/dashboard', { replace: true });
+        navigate(ratesNext ? '/addprice' : data.transporter?.origin === 'shipper_referral' ? '/go-public' : '/dashboard', { replace: true });
       } else {
         toast.error(data.message || 'Verification failed.');
       }
@@ -132,7 +130,7 @@ export default function VerifyOtpPage() {
   const handleBack = () => {
     const accountType = sessionStorage.getItem('transporter_signup_account_type');
     // Business too now: it arrives here straight from Company details (rates come after OTP).
-    if (accountType === 'individual' || accountType === 'aggregator' || accountType === 'business') {
+    if (accountType === 'individual' || accountType === 'business') {
       localStorage.setItem('transporter_onboarding_current_step', '0');
       navigate('/transporter-signup');
     } else {

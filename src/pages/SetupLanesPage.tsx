@@ -4,17 +4,19 @@
 // account creation. Not behind KycGate, so rates come before KYC exactly as in
 // normal signup.
 import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import IndividualLaneRatesStep, { type LaneRate } from '../components/IndividualLaneRatesStep';
 import { API_BASE_URL } from '../config/apiConfig';
 import { useRateSetup } from '../hooks/useRateSetup';
+import { requestGoPublic } from '../components/GoPublicCard';
 import SetupProgressPanel, { type SetupStep } from '../components/SetupProgressPanel';
 
 export default function SetupLanesPage() {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
+  const publish = !!(useLocation().state as { publish?: boolean } | null)?.publish; // came from "Make public"
   const { hasRates, individual, loaded } = useRateSetup();
 
   const save = async (lanes: LaneRate[]) => {
@@ -24,7 +26,12 @@ export default function SetupLanesPage() {
       // confirmed: a first-time setup has no earlier rates for shippers to re-confirm.
       await axios.put(`${API_BASE_URL}/api/transporter/price/me`, { lanes, confirmed: true }, { withCredentials: true });
       toast.success('Your lanes are saved.');
-      navigate('/dashboard', { replace: true });
+      let celebrate: string | undefined;
+      if (publish) {
+        try { celebrate = await requestGoPublic(undefined, true); }
+        catch (e: any) { toast.error(e?.response?.data?.message || 'Lanes saved, but we could not make them public. Try again from the dashboard.'); }
+      }
+      navigate(publish ? '/overview' : '/dashboard', { replace: true, state: celebrate ? { celebrate } : null });
     } catch (e: any) {
       const errs: string[] | undefined = e?.response?.data?.errors;
       toast.error(errs?.[0] || e?.response?.data?.message || 'Could not save your lanes. Please try again.');

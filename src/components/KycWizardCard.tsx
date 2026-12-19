@@ -10,7 +10,6 @@ import toast from 'react-hot-toast';
 import { Loader2, Upload, CheckCircle2, X, FileText, XCircle, Package, Truck } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
 import LiveSelfieCapture from './LiveSelfieCapture';
-import { needsShrink, shrinkImage } from '../lib/shrinkImage';
 
 axios.defaults.withCredentials = true;
 
@@ -74,9 +73,7 @@ interface KycStatusResponse {
     businessPhotos: PhotoGroupStatus;
     vehicleRc: SingleDocStatus;
     driverDl: SingleDocStatus;
-  } & Partial<Record<PaperKey, SingleDocStatus>>;
-  // Which business papers this account must give. Absent = the server does not take them (never ask then).
-  required?: Record<PaperKey, boolean>;
+  };
 }
 
 type SingleFileKey = 'aadhaar' | 'pan' | 'selfie' | 'cancelledCheque' | 'gstCertificate' | 'coi' | 'premisesProof' | 'vehicleRc' | 'driverDl';
@@ -97,7 +94,7 @@ const STEPS: StepDef[] = [
   { key: 'businessPhotos', title: 'Business Location Photos', description: `Add at least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse, from different angles.` },
   { key: 'cancelledCheque', title: 'Cancelled Cheque', description: 'A cancelled cheque of your business bank account, with the account holder name printed on it.' },
   { key: 'gstCertificate', title: 'GST Certificate', description: 'Your GST registration certificate.' },
-  { key: 'coi', title: 'Certificate of Incorporation', description: 'The COI issued by the Registrar of Companies.' },
+  { key: 'coi', title: 'Certificate of Incorporation', optional: true, description: 'Only if your company is registered with the Registrar of Companies.' },
   { key: 'premisesProof', title: 'Rent Agreement or Ownership Proof', description: 'Rent agreement for your office or warehouse, or its ownership certificate or property tax receipt.' },
   { key: 'vehicleRc', title: 'Vehicle RC', description: 'RC of one vehicle. You can add more later from your profile.' },
   { key: 'driverDl', title: 'Driver DL', description: "One driver's licence. You can add more later from your profile." },
@@ -169,7 +166,6 @@ interface KycWizardCardProps {
 
 export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   const [stepIndex, setStepIndex] = useState(0);
-  const [intro, setIntro] = useState(true); // first screen: the list of documents, so nobody is surprised at step 4
   // Only the documents that need attention (missing or rejected). A brand-new account needs all five.
   const [steps, setSteps] = useState<StepDef[]>(DEFAULT_STEPS);
   const [baseSteps, setBaseSteps] = useState<StepDef[]>(DEFAULT_STEPS);
@@ -187,10 +183,6 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     premisesProof: null,
     vehicleRc: null,
     driverDl: null,
-    cancelledCheque: null,
-    gstCertificate: null,
-    addressProof: null,
-    coi: null,
   });
   const [businessPhotos, setBusinessPhotos] = useState<File[]>([]);
   const [loads, setLoads] = useState<string[]>([]);
@@ -216,11 +208,11 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         setBaseSteps(base);
         const needed = base.filter((s) => {
           // A question, not a paper: asked together with a first submission.
-          if (s.key === 'loadType') return !data.documents?.aadhaar;
+          const submittedBefore = ['submitted', 'verified', 'rejected', 'exempt'].includes(data.kycStatus);
+          if (s.key === 'loadType') return !submittedBefore;
           const doc = data.documents?.[s.key];
           if (doc?.status === 'rejected') return true;
           // Optional papers are asked for only while nothing at all was submitted yet.
-          const submittedBefore = Object.values(data.documents || {}).some((d: any) => d && d.status);
           // Optional papers, and the business papers added later, are asked only on a first submission.
           return !doc && !((s.optional || PAPER_KEYS.includes(s.key as SingleFileKey)) && submittedBefore);
         });
@@ -248,9 +240,8 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   const rejectedReason = priorDoc?.status === 'rejected' ? priorDoc.rejectionReason : null;
   const alreadyVerified = priorDoc?.status === 'verified';
 
-  const handleSingleFileChange = async (key: SingleFileKey, fileList: FileList | null) => {
-    let file = fileList?.[0] || null;
-    if (file && needsShrink(file)) file = await shrinkImage(file);
+  const handleSingleFileChange = (key: SingleFileKey, fileList: FileList | null) => {
+    const file = fileList?.[0] || null;
     if (file) {
       const error = validateFile(file);
       if (error) {
@@ -261,12 +252,10 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
     setSingleFiles((prev) => ({ ...prev, [key]: file }));
   };
 
-  const handleAddBusinessPhotos = async (fileList: FileList | null) => {
+  const handleAddBusinessPhotos = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    let picked = Array.from(fileList);
-    if (picked.some(needsShrink)) picked = await Promise.all(picked.map((f) => shrinkImage(f)));
     const validFiles: File[] = [];
-    for (const file of picked) {
+    for (const file of Array.from(fileList)) {
       const error = validateFile(file);
       if (error) {
         toast.error(`${file.name}: ${error}`);
@@ -323,7 +312,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
   };
 
   // An optional step with nothing entered: the button says Skip.
-  const skipping = !!step.optional && (step.key === 'vehicleRc' ? !singleFiles.vehicleRc && !vehicleNumber.trim() : step.key === 'driverDl' ? !singleFiles.driverDl && !driverName.trim() : false);
+  const skipping = !!step.optional && (step.key === 'vehicleRc' ? !singleFiles.vehicleRc && !vehicleNumber.trim() : step.key === 'driverDl' ? !singleFiles.driverDl && !driverName.trim() : step.key !== 'loadType' && step.key !== 'businessPhotos' && !singleFiles[step.key]);
 
   const handleNext = () => {
     if (!canAdvance()) return;
@@ -350,7 +339,6 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       if (singleFiles.selfie) formData.append('selfie', singleFiles.selfie);
       PAPER_KEYS.forEach((k) => { const f = singleFiles[k]; if (f) formData.append(k, f); });
       businessPhotos.forEach((file) => formData.append('businessPhotos', file));
-      for (const key of papers) if (singleFiles[key]) formData.append(key, singleFiles[key]!);
       if (singleFiles.vehicleRc) formData.append('vehicleRc', singleFiles.vehicleRc);
       if (singleFiles.driverDl) formData.append('driverDl', singleFiles.driverDl);
       // Vehicle / driver details travel only with the RC / DL they belong to.
@@ -419,7 +407,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         <p className="text-sm text-slate-500">Step {stepIndex + 1} of {steps.length}</p>
         {partial && (
           <p className="mt-1 text-xs text-slate-400">
-            {toAsk} document{toAsk === 1 ? '' : 's'} to upload. The rest are already verified or under review.
+            {steps.length} document{steps.length === 1 ? '' : 's'} need{steps.length === 1 ? 's' : ''} to be uploaded again. The rest are already verified or under review.
           </p>
         )}
       </div>

@@ -4,7 +4,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import GoPublicCard from '../components/GoPublicCard';
-import MyDocumentsSection from '../components/MyDocumentsSection';
+import MyDocumentsSection, { kycProgress } from '../components/MyDocumentsSection';
 import LinkedShippersCard from '../components/LinkedShippersCard';
 import TeamCard, { TeamMember } from '../components/TeamCard';
 import SectionCard from '../components/SectionCard';
@@ -12,7 +12,7 @@ import { useMyDocuments } from '../hooks/useMyDocuments';
 
 import {
   Loader, AlertTriangle, ShieldCheck, BadgeCheck, Star, ArrowLeft, Check, Loader2,
-  Lock, KeyRound, ArrowRight,
+  Lock, KeyRound, ArrowRight, Pencil, X, SlidersHorizontal, Users, Truck, Gauge,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import EmployeePasswordForm from '../components/EmployeePasswordForm';
@@ -101,11 +101,9 @@ type FieldStatus = 'idle' | 'saving' | 'saved';
 
 // One table row: fixed label column + value. Shared by every field row so all columns line up.
 const ROW = 'grid grid-cols-[7.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b border-slate-100 py-1 dark:border-white/5';
-// Field table inside a one-third-width card: one label/value pair per line.
+// Field table: one label/value pair per line, two pairs per line in the full-width Business card.
 const TABLE = 'grid grid-cols-1';
-const FULL_ROW = '';
-// One page column: cards stacked; the last one grows so every column ends on the same line.
-const COL = 'flex flex-col gap-3 [&>*:last-child]:flex-1';
+const WIDE_TABLE = 'grid grid-cols-1 gap-x-10 md:grid-cols-2';
 
 // ---------------------------------------------------------------------------
 // EditableField — click the value to edit it in place; saves on blur/Enter,
@@ -126,7 +124,6 @@ const EditableField = ({
   liveFilter,
   displayAs,
   zeroIsEmpty,
-  nudge,
   hint,
 }: {
   label: string;
@@ -141,7 +138,6 @@ const EditableField = ({
   liveFilter?: (raw: string) => string;
   displayAs?: string; // shown instead of the value when not editing (e.g. "Same as phone")
   zeroIsEmpty?: boolean; // counts like trucks/turnover: 0 means "never filled in", not a real zero
-  nudge?: boolean; // one of the missing fields the profile-progress prompt names: its "+ Add" is highlighted
   hint?: React.ReactNode; // format help, shown under the input only while editing
 }) => {
   const [editing, setEditing] = useState(false);
@@ -187,7 +183,7 @@ const EditableField = ({
   const displayValue = hasValue ? (displayAs ?? raw) : null;
 
   // One table row: fixed label column, value (or its editor) beside it. The whole value is the edit
-  // target (hover tint + "Edit" on hover); no per-row icons.
+  // target; a pencil (filled) or "+ Add" (empty) is always visible so editing is discoverable.
   return (
     <div id={`field-${fieldKey}`} className={ROW}>
       <span className="flex items-center gap-1 text-xs text-slate-500 dark:text-[#8fb0cf]">
@@ -202,12 +198,9 @@ const EditableField = ({
           className="group -mx-1.5 flex min-w-0 items-baseline justify-between gap-2 rounded-md px-1.5 py-0.5 text-left hover:bg-slate-100 dark:hover:bg-white/5"
         >
           <span className="min-w-0 break-words text-sm font-medium text-slate-800 dark:text-white">
-            {/* Empty = a quiet dash; only the fields the progress line names show "+ Add". */}
-            {hasValue ? displayValue : nudge
-              ? <span className="font-semibold text-blue-600 dark:text-blue-400">+ Add</span>
-              : <span className="font-normal text-slate-500 dark:text-[#8fb0cf]">—</span>}
+            {hasValue ? displayValue : <span className="font-semibold text-blue-600 dark:text-blue-400">+ Add</span>}
           </span>
-          <span className="flex-none text-xs font-medium text-blue-600 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 dark:text-blue-400">{hasValue ? 'Edit' : nudge ? '' : 'Add'}</span>
+          {hasValue && <Pencil size={12} aria-label="Edit" className="flex-none self-center text-slate-400 group-hover:text-blue-600" />}
         </button>
       )}
     </div>
@@ -423,6 +416,59 @@ const CreatePasswordForm = ({ email, onCreated }: { email: string; onCreated: ()
 };
 
 // Opens a field's inline editor (which focuses and scrolls to it). Used by the profile-progress nudge.
+// Overlay for the detail cards: the page shows summaries, the full editable card opens here.
+const ProfileModal = ({ onClose, children }: { onClose: () => void; children: React.ReactNode }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-sm sm:p-6" onClick={onClose}>
+      <div role="dialog" aria-modal="true" className="relative max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl dark:bg-[#0d2438] sm:p-6" onClick={(e) => e.stopPropagation()}>
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white"><X size={18} /></button>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+};
+
+// Summary tile: big number > label > muted helper. Opens its detail modal (or link) on click.
+const TONES = {
+  blue: 'bg-blue-50 text-blue-600', green: 'bg-emerald-50 text-emerald-600', amber: 'bg-amber-50 text-amber-600',
+  red: 'bg-red-50 text-red-600', violet: 'bg-violet-50 text-violet-600',
+} as const;
+const Tile = ({ icon, value, label, helper, tone = 'blue', onClick, to }: {
+  icon: React.ReactNode; value: React.ReactNode; label: string; helper: string; tone?: keyof typeof TONES; onClick?: () => void; to?: string;
+}) => {
+  const cls = 'group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-blue-300 hover:shadow-md dark:border-[#1d3f5c] dark:bg-[#0d2438]';
+  const body = (
+    <>
+      <span className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg ${TONES[tone]}`}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate text-lg font-extrabold leading-tight text-slate-900 dark:text-white">{value}</span>
+          <span className="truncate text-sm font-semibold text-slate-600 dark:text-[#cfe0f0]">{label}</span>
+        </span>
+        <span className="block truncate text-xs text-slate-500 dark:text-[#8fb0cf]">{helper}</span>
+      </span>
+    </>
+  );
+  return to ? <Link to={to} className={cls}>{body}</Link> : <button type="button" onClick={onClick} className={cls}>{body}</button>;
+};
+
+const StrengthRing = ({ pct }: { pct: number }) => {
+  const r = 15, c = 2 * Math.PI * r;
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label={`Profile ${pct}% complete`} className="text-blue-600">
+      <circle cx="20" cy="20" r={r} fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="4" />
+      <circle cx="20" cy="20" r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} transform="rotate(-90 20 20)" />
+      <text x="20" y="24" textAnchor="middle" fontSize="10" fontWeight="800" fill="currentColor">{pct}%</text>
+    </svg>
+  );
+};
+
 const editField = (key: string) => document.querySelector<HTMLButtonElement>(`#field-${key} button`)?.click();
 
 const ProfilePage: React.FC = () => {
@@ -433,6 +479,7 @@ const ProfilePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const docs = useMyDocuments(!isEmployee); // feeds KYC documents + the Fleet row
   const [contactOpen, setContactOpen] = useState(false);
+  const [modal, setModal] = useState<null | 'ops' | 'team' | 'kyc' | 'business' | 'rank'>(null);
   const [pwdOpen, setPwdOpen] = useState(false);
   // Ratings shippers gave from the calculator (no booking): shown without the rater's name.
   const [calcRatings, setCalcRatings] = useState<{ _id: string; overallRating: number; comment?: string | null; createdAt: string }[] | null>(null);
@@ -488,7 +535,7 @@ const ProfilePage: React.FC = () => {
   // growing to fit it — that nested double-scroll is what reads as "scroll
   // not smooth". Re-reports once loading finishes and the real content
   // (with its actual field values) has rendered.
-  useReportIframeHeight([loading, profile, docs.data, contactOpen, pwdOpen]);
+  useReportIframeHeight([loading, profile, docs.data, contactOpen, pwdOpen, modal]);
 
   // Direct-to-DB save for every field that isn't a login/contact credential —
   // same split as freight-compare-frontend's shipper Profile.tsx.
@@ -676,148 +723,138 @@ const ProfilePage: React.FC = () => {
     ...(isAggregator ? [] : [['number of trucks', profile.noOfTrucks, 'noOfTrucks'], ['max load', profile.maxLoading, 'maxLoading']] as [string, unknown, string][]),
   ];
   const missing = checks.filter(([, v]) => v === undefined || v === null || String(v).trim() === '' || v === 0);
-  const nudged = new Set(missing.slice(0, 2).map(([, , key]) => key)); // same two the prompt names
+  const strength = Math.round(((checks.length - missing.length) / checks.length) * 100);
+  const kyc = kycProgress(docs.data);
+  // A "to rank higher" chip: open the card that holds the field, then open that field's editor.
+  const openFor = (key: string) => {
+    setModal(['websiteLink', 'address'].includes(key) ? 'business' : 'ops');
+    setTimeout(() => editField(key), 80);
+  };
   const trackingHint = <>Format: <code className="font-mono">https://yoursite.in/track?{trackTerm.toLowerCase()}={trackToken}</code> ({trackToken} = {trackTerm} number)</>;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#08141f]">
       <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4 sm:px-6">
 
-        {/* Header: name + one meta line on the left, what's left to fill on the right. KYC status lives on the KYC card only. */}
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-2xl font-semibold text-slate-900 dark:text-white">{tidyCaps(profile.companyName) ?? profile.companyName}</h1>
-              {profile.isVerified && <span className={`${pill} bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300`}><BadgeCheck size={12} /> Verified</span>}
-              {profile.approvalStatus && profile.approvalStatus !== 'approved' && (
-                <span className={`${pill} ${profile.approvalStatus === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
-                  {profile.approvalStatus === 'rejected' ? 'Not approved' : 'Approval pending'}
-                </span>
-              )}
+        {/* Header: who this account is, how complete it is, one edit door. Contact details live in Edit details. */}
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-[#1d3f5c] dark:bg-[#0d2438]">
+          <div className="flex flex-wrap items-center gap-3">
+            {profile.logoUrl
+              ? <img src={`${API_BASE_URL}${profile.logoUrl}`} alt="Company logo" className="h-11 w-11 flex-none rounded-xl border border-slate-200 bg-white object-contain p-1 dark:border-white/10" />
+              : <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-blue-50 text-lg font-extrabold text-blue-600 dark:bg-blue-500/15">{(profile.companyName || '?').charAt(0).toUpperCase()}</span>}
+            <div className="min-w-0 flex-1 basis-56">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-lg font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-xl">{tidyCaps(profile.companyName) ?? profile.companyName}</h1>
+                {profile.isVerified && <span className={`${pill} bg-emerald-50 text-emerald-700`}><BadgeCheck size={12} /> Verified</span>}
+                {profile.approvalStatus && profile.approvalStatus !== 'approved' && (
+                  <span className={`${pill} ${profile.approvalStatus === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                    {profile.approvalStatus === 'rejected' ? 'Not approved' : 'Approval pending'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">
+                {accountLabel}
+                {/* Only once there is a rating: "No ratings yet" is noise the transporter can't act on. */}
+                {ratings > 0 && <> · <button type="button" onClick={toggleCalcRatings} title="Ratings from the calculator" className="hover:underline"><Star size={12} className="inline -mt-0.5 text-amber-500" /> {(profile.rating ?? 0).toFixed(1)} ({ratings})</button></>}
+              </p>
             </div>
-            <p className="mt-0.5 text-sm text-slate-500 dark:text-[#8fb0cf]">
-              {accountLabel}
-              {/* Only once there is a rating: "No ratings yet" is noise the transporter can't act on. */}
-              {ratings > 0 && <> · <button type="button" onClick={toggleCalcRatings} title="Ratings from the calculator" className="hover:text-blue-700 hover:underline"><Star size={12} className="inline -mt-0.5" /> {(profile.rating ?? 0).toFixed(1)} ({ratings})</button></>}
-            </p>
-            {calcRatings && (
-              <ul className="mt-1 max-h-48 overflow-y-auto text-xs text-slate-600 dark:text-[#8fb0cf]">
-                {calcRatings.length === 0 && <li>No calculator ratings yet. Ratings on bookings show on the Bookings page.</li>}
-                {calcRatings.map((r) => (
-                  <li key={r._id}><span className="text-amber-600">{'★'.repeat(Math.round(r.overallRating))}</span> {r.overallRating.toFixed(1)} · Anonymous shipper · {new Date(r.createdAt).toLocaleDateString('en-IN')}{r.comment && <> · {r.comment}</>}</li>
-                ))}
-              </ul>
-            )}
+            <div className="flex flex-none items-center gap-3">
+              {!isEmployee && (
+                <button type="button" onClick={() => missing.length && setModal('rank')} className="flex items-center gap-2 text-left" title={missing.length ? 'See what to add' : undefined}>
+                  <StrengthRing pct={strength} />
+                  <span className="text-xs leading-tight"><b className="block text-sm text-slate-900 dark:text-white">Profile strength</b><span className="text-slate-500 dark:text-[#8fb0cf]">{missing.length ? `${missing.length} to add to rank higher` : 'Complete'}</span></span>
+                </button>
+              )}
+              <button type="button" onClick={() => setModal('business')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-[#1d3f5c] dark:bg-transparent dark:text-white"><Pencil size={13} /> Edit details</button>
+            </div>
           </div>
-
-          {!isEmployee && (
-            <p className="text-sm text-slate-500 dark:text-[#8fb0cf]">
-              {missing.length
-                ? <>{missing.length} {missing.length === 1 ? 'step' : 'steps'} left to rank higher: {missing.slice(0, 2).map(([label, , key], i) => (
-                    <React.Fragment key={key}>
-                      {i > 0 && ' · '}
-                      <button type="button" onClick={() => editField(key)} className="font-semibold text-blue-600 hover:underline dark:text-blue-400">{label}</button>
-                    </React.Fragment>
-                  ))}{missing.length > 2 && ' …'}</>
-                : 'Profile complete'}
-            </p>
+          {calcRatings && (
+            <ul className="mt-3 max-h-40 overflow-y-auto border-t border-slate-100 pt-2 text-xs text-slate-600 dark:border-white/5 dark:text-[#8fb0cf]">
+              {calcRatings.length === 0 && <li>No calculator ratings yet. Ratings on bookings show on the Bookings page.</li>}
+              {calcRatings.map((r) => (
+                <li key={r._id}><span className="text-amber-500">{'★'.repeat(Math.round(r.overallRating))}</span> {r.overallRating.toFixed(1)} · Anonymous shipper · {new Date(r.createdAt).toLocaleDateString('en-IN')}{r.comment && <> · {r.comment}</>}</li>
+              ))}
+            </ul>
           )}
         </div>
 
         <GoPublicCard strip />
 
-        {/* 3 columns of stacked cards, balanced by content (Business 9 rows | Operations + Team | KYC + Shippers).
-            The last card in each column stretches, so all three columns end on one line with no dead rows. */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
-          <div className={COL}>
-        <SectionCard
-          title="Business"
-          right={<button type="button" onClick={() => setPwdOpen((o) => !o)} className="font-medium text-slate-600 hover:text-blue-700 dark:text-[#8fb0cf]">{pwdOpen ? 'Cancel' : !isEmployee && !hasPassword ? 'Create password' : 'Change password'}</button>}
-        >
-          <div className={TABLE}>
-            <EditableField label="Company name" fieldKey="companyName" value={profile.companyName} displayAs={tidyCaps(profile.companyName)} onSave={saveField} maxLength={200} />
-            {!isIndividual && !isEmployee && (
-              <div className={ROW}>
-                <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">Logo</span>
-                <span className="flex items-center gap-2 py-0.5">
-                  {profile.logoUrl && <img src={`${API_BASE_URL}${profile.logoUrl}`} alt="Company logo" className="h-7 w-7 rounded border border-slate-200 object-contain dark:border-white/10" />}
-                  <label className="cursor-pointer text-sm font-medium text-slate-800 hover:text-blue-700 dark:text-white">
-                    {logoBusy ? 'Uploading…' : profile.logoUrl ? 'Change' : 'Add logo'}
-                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" disabled={logoBusy} onChange={(e) => { uploadLogo(e.target.files?.[0]); e.target.value = ''; }} />
-                  </label>
-                  <span className="text-xs text-slate-400">PNG, JPG, WEBP or SVG · max 2MB</span>
-                </span>
+        {!isEmployee && (
+          <div className={`grid grid-cols-2 gap-3 ${isAggregator ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+            <Tile icon={<ShieldCheck size={17} />} tone={kyc?.rejected ? 'red' : kyc && kyc.done === kyc.total ? 'green' : 'amber'} onClick={() => setModal('kyc')}
+              value={kyc ? `${kyc.done}/${kyc.total}` : '—'} label="KYC documents"
+              helper={!kyc ? 'Loading…' : kyc.rejected ? 'A document was rejected: replace it' : kyc.done === kyc.total ? 'All uploaded' : `${kyc.total - kyc.done} left to upload`} />
+            <Tile icon={<SlidersHorizontal size={17} />} tone="blue" onClick={() => setModal('ops')}
+              value={profile.loadTypes?.length ? profile.loadTypes.map((k) => k.toUpperCase()).join(' + ') : 'Not set'} label="Operations"
+              helper={[!isIndividual && profile.officeStart && profile.officeEnd ? `${profile.officeStart}–${profile.officeEnd}` : '', profile.deliveryMode].filter(Boolean).join(' · ') || 'Hours, load type, TAT, trucks'} />
+            <Tile icon={<Users size={17} />} tone="violet" onClick={() => setModal('team')}
+              value={`${(profile.team || []).length}/10`} label="Team" helper="WhatsApp booking team" />
+            {!isAggregator && (
+              <Tile icon={<Truck size={17} />} tone="green" to="/profile/fleet"
+                value={docs.data ? docs.data.vehicles.length + docs.data.drivers.length : '—'} label="Vehicles & drivers"
+                helper={docs.data && docs.data.vehicles.length + docs.data.drivers.length === 0 ? 'None added yet' : 'Manage fleet'} />
+            )}
+          </div>
+        )}
+
+        {/* Most important first: who ships with you. */}
+        <LinkedShippersCard />
+
+        {modal === 'rank' && (
+          <ProfileModal onClose={() => setModal(null)}>
+            <SectionCard flat title="Add these to rank higher">
+              <div className="mb-3 flex items-center gap-2 text-sm text-slate-600"><Gauge size={16} className="text-blue-600" /> Shippers pick carriers by how complete the profile is. Tap one to fill it in.</div>
+              <div className="flex flex-wrap gap-2">
+                {missing.map(([label, , key]) => (
+                  <button key={key} type="button" onClick={() => openFor(key)} className="rounded-full border border-blue-200 bg-white px-3 py-1 text-sm font-semibold text-blue-600 hover:bg-blue-50">
+                    + {label.charAt(0).toUpperCase() + label.slice(1)}
+                  </button>
+                ))}
               </div>
-            )}
-            <EditableField label="Contact person" fieldKey="firstName" value={profile.firstName} displayAs={tidyCaps(profile.firstName)} onSave={saveField} maxLength={50} />
-            {!isIndividual && <EditableField label="GST number" fieldKey="gstNo" value={profile.gstNo} onSave={saveField} maxLength={15} />}
-            <EditableField label="Email" fieldKey="email" value={profile.email} onSave={saveContactFieldWithOtp} type="email" maxLength={100} pattern={EMAIL_PATTERN} patternMessage="Please enter a valid email address." />
-            <EditableField label="Phone" fieldKey="phone" value={profile.phone} onSave={saveContactFieldWithOtp} type="tel" liveFilter={enforcePhoneDigits} maxLength={10} pattern={PHONE_PATTERN} patternMessage="Enter a valid 10-digit mobile number." />
-            <EditableField label="WhatsApp" fieldKey="whatsapp" value={profile.whatsapp} displayAs={same(profile.whatsapp, profile.phone) ? 'Same as phone' : undefined} onSave={saveContactFieldWithOtp} type="tel" liveFilter={enforcePhoneDigits} maxLength={10} pattern={PHONE_PATTERN} patternMessage="Enter a valid 10-digit mobile number." />
-            <EditableField label="Website" fieldKey="websiteLink" nudge={nudged.has('websiteLink')} value={profile.websiteLink} onSave={saveField} maxLength={500} />
-            {/* Turnover is only for our review (admin go-public screen); shippers never see it. */}
-            <EditableField label="Turnover ₹ · private" fieldKey="annualTurnover" value={profile.annualTurnover} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={12} />
-            {/* Address falls back to the map-picker address (Individual accounts never collect the plain field). */}
-            <div className={FULL_ROW}>
-              <EditableField label="Address" fieldKey="address" nudge={nudged.has('address')} value={address} displayAs={tidyAddress(address)} onSave={saveField} maxLength={300} />
-            </div>
-            {/* State/pincode are usually already at the end of the address; show them only when they add something. */}
-            {!isIndividual && !addressHasStatePin && (
-              <>
-                <EditableField label="State" fieldKey="state" value={profile.state} onSave={saveField} maxLength={50} />
-                <EditableField label="Pincode" fieldKey="pincode" value={profile.pincode} onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={6} />
-              </>
-            )}
-          </div>
-          {pwdOpen && (
-            <div className="mt-3">
-              {isEmployee ? <EmployeePasswordForm />
-                : hasPassword ? <ChangePasswordForm />
-                : <CreatePasswordForm email={profile.email} onCreated={() => { setHasPassword(true); setPwdOpen(false); }} />}
-            </div>
-          )}
-        </SectionCard>
-          </div>
-          {!isEmployee && (
-            <div className={COL}>
-          <SectionCard title="Operations">
+            </SectionCard>
+          </ProfileModal>
+        )}
+        {modal === 'kyc' && !isEmployee && <ProfileModal onClose={() => setModal(null)}><MyDocumentsSection flat docs={docs} /></ProfileModal>}
+        {modal === 'ops' && !isEmployee && <ProfileModal onClose={() => setModal(null)}>
+          <SectionCard flat title="Operations">
             <div className={TABLE}>
               {/* Office hours are Business-only (transporterModel requires them only for accountType !== 'individual'). */}
               {!isIndividual && <EditableField label="Office start" fieldKey="officeStart" value={profile.officeStart} onSave={saveField} maxLength={20} />}
               {!isIndividual && <EditableField label="Office end" fieldKey="officeEnd" value={profile.officeEnd} onSave={saveField} maxLength={20} />}
               {/* Part load, full truck or both: one tap each, at least one stays on once set. */}
-              <div className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="text-slate-500 dark:text-[#8fb0cf]">Load type</span>
-                <span className="flex gap-1.5">
+              <div className={ROW}>
+                <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">Load type</span>
+                <span className="flex flex-wrap gap-x-5 py-0.5">
                   {(['ptl', 'ftl'] as const).map((k) => {
                     const on = !!profile.loadTypes?.includes(k);
                     const next = on ? (profile.loadTypes || []).filter((x) => x !== k) : [...(profile.loadTypes || []), k];
                     return (
-                      <button key={k} type="button" aria-pressed={on} disabled={next.length === 0}
-                        onClick={() => saveField('loadTypes', next.join(',')).catch((e) => toast.error(e?.response?.data?.message || 'Could not save.'))}
-                        className={`rounded-full px-3 py-1 text-xs font-bold ${on ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-300'}`}>
+                      <label key={k} className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-slate-800 dark:text-white">
+                        <input type="checkbox" className="h-4 w-4 accent-blue-600" checked={on} disabled={next.length === 0}
+                          onChange={() => saveField('loadTypes', next.join(',')).catch((e) => toast.error(e?.response?.data?.message || 'Could not save.'))} />
                         {k === 'ptl' ? 'Part load (PTL)' : 'Full truck (FTL)'}
-                      </button>
+                      </label>
                     );
                   })}
                 </span>
               </div>
-              <EditableField label="Delivery mode" fieldKey="deliveryMode" nudge={nudged.has('deliveryMode')} value={profile.deliveryMode} onSave={saveField} maxLength={50} />
-              <EditableField label="Delivery TAT" fieldKey="deliveryTat" nudge={nudged.has('deliveryTat')} value={profile.deliveryTat} onSave={saveField} maxLength={50} />
-              <EditableField label="Experience (years)" fieldKey="experience" nudge={nudged.has('experience')} value={profile.experience} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={2} />
+              <EditableField label="Delivery mode" fieldKey="deliveryMode" value={profile.deliveryMode} onSave={saveField} maxLength={50} />
+              <EditableField label="Delivery TAT" fieldKey="deliveryTat" value={profile.deliveryTat} onSave={saveField} maxLength={50} />
+              <EditableField label="Experience (years)" fieldKey="experience" value={profile.experience} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={2} />
               {isAggregator ? (
                 <div className={ROW}>
                   <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">Tracking link</span>
                   <Link to="/lines" className="inline-flex items-center gap-1 py-0.5 text-sm font-medium text-slate-800 hover:text-blue-700 dark:text-white">Set per courier line <ArrowRight size={13} /></Link>
                 </div>
               ) : (
-                <EditableField label="Tracking link" fieldKey="trackingLink" nudge={nudged.has('trackingLink')} value={profile.trackingLink} onSave={saveField} maxLength={500} hint={trackingHint} />
+                <EditableField label="Tracking link" fieldKey="trackingLink" value={profile.trackingLink} onSave={saveField} maxLength={500} hint={trackingHint} />
               )}
               {/* An aggregator owns no fleet: trucks / max load / vehicles don't apply (the profile % already skips them). */}
               {!isAggregator && (
                 <>
-                  <EditableField label="Trucks" fieldKey="noOfTrucks" nudge={nudged.has('noOfTrucks')} value={profile.noOfTrucks} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={4} />
-                  <EditableField label="Max load (kg)" fieldKey="maxLoading" nudge={nudged.has('maxLoading')} value={profile.maxLoading} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={6} />
+                  <EditableField label="Trucks" fieldKey="noOfTrucks" value={profile.noOfTrucks} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={4} />
+                  <EditableField label="Max load (kg)" fieldKey="maxLoading" value={profile.maxLoading} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={6} />
                   {/* Registered vehicles/drivers (RC, DL) live on the Fleet page; this is the summary + way in. */}
                   <div className={ROW}>
                     <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">Vehicles &amp; drivers</span>
@@ -830,7 +867,9 @@ const ProfilePage: React.FC = () => {
               )}
             </div>
           </SectionCard>
-          <SectionCard title="Team">
+        </ProfileModal>}
+        {modal === 'team' && !isEmployee && <ProfileModal onClose={() => setModal(null)}>
+          <SectionCard flat title="Team">
               <div className="mb-1 flex items-baseline gap-2 text-xs">
                 <span className="text-slate-500 dark:text-[#8fb0cf]">On-ground contact</span>
                 {/* Usually identical to the business contact: one line until it differs or the owner edits it. */}
@@ -848,13 +887,55 @@ const ProfilePage: React.FC = () => {
               </div>
               <TeamCard team={profile.team || []} onChange={(team) => setProfile((prev) => (prev ? { ...prev, team } : prev))} />
             </SectionCard>
+        </ProfileModal>}
+        {modal === 'business' && <ProfileModal onClose={() => setModal(null)}>
+        <SectionCard
+          flat
+          title="Business"
+          right={<button type="button" onClick={() => setPwdOpen((o) => !o)} className="font-medium text-slate-600 hover:text-blue-700 dark:text-[#8fb0cf]">{pwdOpen ? 'Cancel' : !isEmployee && !hasPassword ? 'Create password' : 'Change password'}</button>}
+        >
+          <div className={WIDE_TABLE}>
+            <EditableField label="Company name" fieldKey="companyName" value={profile.companyName} displayAs={tidyCaps(profile.companyName)} onSave={saveField} maxLength={200} />
+            {!isIndividual && !isEmployee && (
+              <div className={ROW}>
+                <span className="text-xs text-slate-500 dark:text-[#8fb0cf]">Logo</span>
+                <span className="flex items-center gap-2 py-0.5">
+                  {profile.logoUrl && <img src={`${API_BASE_URL}${profile.logoUrl}`} alt="Company logo" className="h-7 w-7 rounded border border-slate-200 object-contain dark:border-white/10" />}
+                  <label className="cursor-pointer whitespace-nowrap text-sm font-medium text-blue-600 hover:text-blue-700">
+                    {logoBusy ? 'Uploading…' : profile.logoUrl ? 'Change' : 'Add logo'}
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" disabled={logoBusy} onChange={(e) => { uploadLogo(e.target.files?.[0]); e.target.value = ''; }} />
+                  </label>
+                  <span className="text-xs text-slate-400">PNG, JPG, WEBP or SVG · max 2MB</span>
+                </span>
+              </div>
+            )}
+            <EditableField label="Contact person" fieldKey="firstName" value={profile.firstName} displayAs={tidyCaps(profile.firstName)} onSave={saveField} maxLength={50} />
+            {!isIndividual && <EditableField label="GST number" fieldKey="gstNo" value={profile.gstNo} onSave={saveField} maxLength={15} />}
+            <EditableField label="Email" fieldKey="email" value={profile.email} onSave={saveContactFieldWithOtp} type="email" maxLength={100} pattern={EMAIL_PATTERN} patternMessage="Please enter a valid email address." />
+            <EditableField label="Phone" fieldKey="phone" value={profile.phone} onSave={saveContactFieldWithOtp} type="tel" liveFilter={enforcePhoneDigits} maxLength={10} pattern={PHONE_PATTERN} patternMessage="Enter a valid 10-digit mobile number." />
+            <EditableField label="WhatsApp" fieldKey="whatsapp" value={profile.whatsapp} displayAs={same(profile.whatsapp, profile.phone) ? 'Same as phone' : undefined} onSave={saveContactFieldWithOtp} type="tel" liveFilter={enforcePhoneDigits} maxLength={10} pattern={PHONE_PATTERN} patternMessage="Enter a valid 10-digit mobile number." />
+            <EditableField label="Website" fieldKey="websiteLink" value={profile.websiteLink} onSave={saveField} maxLength={500} />
+            {/* Turnover is only for our review (admin go-public screen); shippers never see it. */}
+            <EditableField label="Turnover ₹ · private" fieldKey="annualTurnover" value={profile.annualTurnover} zeroIsEmpty onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={12} />
+            {/* Address falls back to the map-picker address (Individual accounts never collect the plain field). */}
+            <EditableField label="Address" fieldKey="address" value={address} displayAs={tidyAddress(address)} onSave={saveField} maxLength={300} />
+            {/* State/pincode are usually already at the end of the address; show them only when they add something. */}
+            {!isIndividual && !addressHasStatePin && (
+              <>
+                <EditableField label="State" fieldKey="state" value={profile.state} onSave={saveField} maxLength={50} />
+                <EditableField label="Pincode" fieldKey="pincode" value={profile.pincode} onSave={saveField} type="tel" liveFilter={enforceNumberDigits} maxLength={6} />
+              </>
+            )}
+          </div>
+          {pwdOpen && (
+            <div className="mt-3">
+              {isEmployee ? <EmployeePasswordForm />
+                : hasPassword ? <ChangePasswordForm />
+                : <CreatePasswordForm email={profile.email} onCreated={() => { setHasPassword(true); setPwdOpen(false); }} />}
             </div>
           )}
-          <div className={`${COL} lg:col-span-2 xl:col-span-1`}>
-            {!isEmployee && <MyDocumentsSection docs={docs} />}
-            <LinkedShippersCard />
-          </div>
-        </div>
+        </SectionCard>
+        </ProfileModal>}
       </div>
 
       {contactOtp && createPortal(

@@ -14,7 +14,12 @@ export interface ContractExtras {
   topay?: TypedPct;
   /** Heavier weight bands, keyed by the same zones as the zone rates. */
   weightSlabs?: Array<{ fromKg: number; toKg?: number; zoneRates: Record<string, Record<string, number>> }>;
-  oda?: { type: 'per_kg_minimum' | 'per_shipment'; perKg?: number; minimum?: number };
+  oda?: {
+    type: 'per_kg_minimum' | 'per_shipment'; perKg?: number; minimum?: number;
+    /** ODA 1/2/3 priced differently, keyed "1".."3" (the pincode's odaTier picks one). */
+    tiers?: Record<string, { type: 'per_kg_minimum'; perKg: number; minimum: number }>;
+    bothEnds?: boolean;
+  };
   surcharges?: Array<Record<string, unknown>>;
   terms?: Record<string, unknown>;
   originZones?: string[];
@@ -38,8 +43,21 @@ export function readContractExtras(utsf: any): ContractExtras {
     }
   }
   const oda = fromDoc('odaCharges') ? pr.odaCharges || {} : {};
-  if (oda.type === 'per_kg_minimum' || oda.type === 'per_shipment') {
-    out.oda = { type: oda.type, perKg: Number(oda.perKg || 0), minimum: Number(oda.minimum || 0) };
+  // ODA levels read from the document ("ODA 1: Rs 3/kg min 450, ODA 2: ..."): keep each level that has an amount.
+  const tiers: NonNullable<ContractExtras['oda']>['tiers'] = {};
+  for (const n of ['1', '2', '3']) {
+    const t = oda.tiers?.[n];
+    const perKg = Number(t?.perKg ?? t?.variable ?? 0), minimum = Number(t?.minimum ?? t?.fixed ?? 0);
+    if (perKg > 0 || minimum > 0) tiers[n] = { type: 'per_kg_minimum', perKg, minimum };
+  }
+  const hasTiers = Object.keys(tiers).length > 0;
+  if (oda.type === 'per_kg_minimum' || oda.type === 'per_shipment' || hasTiers) {
+    // With levels, the flat rule is ODA 1 (what a pincode with no level pays).
+    const flat = hasTiers && !(Number(oda.perKg) > 0 || Number(oda.minimum) > 0) ? tiers['1'] || Object.values(tiers)[0] : oda;
+    out.oda = {
+      type: hasTiers ? 'per_kg_minimum' : oda.type, perKg: Number(flat.perKg || 0), minimum: Number(flat.minimum || 0),
+      ...(hasTiers ? { tiers } : {}), ...(hasTiers && oda.bothEnds === true ? { bothEnds: true } : {}),
+    };
   }
 
   const surcharges = (Array.isArray(c.surcharges) ? c.surcharges : [])
@@ -99,6 +117,10 @@ export const REVIEW_STORAGE_KEY = 'transporter_extraction_review';
 /** One-line text for a typed ODA charge, e.g. "₹8/kg, minimum ₹800". */
 export function describeOda(oda: any): string | null {
   if (!oda || typeof oda !== 'object') return null;
+  if (oda.tiers && typeof oda.tiers === 'object') {
+    const parts = ['1', '2', '3'].filter((n) => oda.tiers[n]).map((n) => `ODA ${n}: ₹${oda.tiers[n].perKg}/kg, min ₹${oda.tiers[n].minimum}`);
+    if (parts.length) return parts.join(' · ');
+  }
   if (oda.type === 'per_kg_minimum') return `₹${oda.perKg}/kg, minimum ₹${oda.minimum}`;
   if (oda.type === 'per_shipment') return `₹${oda.minimum || oda.fixedAmount || 0} per shipment`;
   return null;
@@ -117,6 +139,8 @@ export type ParsedCharge =
 
 export function parseChargeSentence(raw: string): ParsedCharge | null {
   let t = String(raw || '').toLowerCase().replace(/,/g, '');
+  // Currency written after the number ("400rs", "8 rupees"), as rate cards often do.
+  t = t.replace(/(\d*\.?\d+)\s*(?:rs\.?|inr|rupees?)(?![a-z])(?!\s*\d)/g, '₹$1 ');
   t = t.replace(/(\d*\.?\d+)\s*\/-/g, '₹$1').replace(/\b(?:rs\.?|inr|rupees?)\s*/g, '₹').replace(/₹\s+/g, '₹');
   t = t.replace(/(\d*\.?\d+)\s*₹/g, '₹$1');
   if (!t.trim()) return null;
@@ -167,12 +191,18 @@ const REVIEW_PLAIN: Array<{ test: RegExp; title: string; say: (r: ReviewItem) =>
   { test: /min.?weight/i, title: 'Minimum weight', say: () => 'Your document gives different minimum weights (for example train and air). We used 25 kg for road. Please check "Min Chargeable Wt" below.' },
   { test: /service area|unzoned/i, title: 'Areas not priced', say: (r) => `${r.quote ? r.quote.replace(/^\s*/, '') + ' are' : 'Some pincodes are'} not in any zone of your rate card, so they have no price yet. Add them to a zone if you deliver there.` },
   { test: /weight slab/i, title: 'Heavier weights', say: () => 'Your document has separate rates for heavier shipments. The table below shows the lightest band. Please check the heavier ones.' },
+  { test: /origin/i, title: 'Where you pick up from', say: () => 'Your document names the places you pick up from. Please check them in the "Pickup from" box on the next screen.' },
+  { test: /cod/i, title: 'COD charge', say: () => 'Cash on delivery charge read from your document. Please check the amount in the table.' },
+  { test: /to.?pay/i, title: 'To-pay charge', say: () => 'To-pay (freight collected at delivery) charge read from your document. Please check the amount in the table.' },
   { test: /oda/i, title: 'ODA charge', say: () => 'Please check how your out-of-delivery-area (ODA) charge is set below.' },
 ];
 
 export function plainReview(r: ReviewItem): { title: string; text: string; quote: string } {
   const hit = REVIEW_PLAIN.find((p) => p.test.test(r.field));
   if (hit) return { title: hit.title, text: hit.say(r), quote: r.quote };
-  const title = r.field.replace(/^priceRate\./, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._]+/g, ' ').trim();
+  const title = r.field.replace(/^priceRate\./, '').replace(/\.(percent|fixed|variable|basis)$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._]+/g, ' ').trim();
   return { title: title.charAt(0).toUpperCase() + title.slice(1), text: r.reason, quote: r.quote };
 }
+
+// Points we never ask about: GST is always charged on top of the final price, and pincodes outside every zone stay unserved.
+export const askableReview = <T extends { field: string }>(items: T[]) => items.filter((r) => !/gst|service area|unzoned/i.test(r.field));

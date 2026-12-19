@@ -12,26 +12,40 @@ import {
   Loader2, X,
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
-import DocStatusBadge from './DocStatusBadge';
 import SectionCard from './SectionCard';
 import LiveSelfieCapture from './LiveSelfieCapture';
+import { useKyc } from './KycGate';
 import {
   useMyDocuments, openMyFile, validateDocFile, formatSize, formatDate,
-  type DocInfo, type PhotoGroupInfo, type DocStatus,
+  type DocInfo, type PhotoGroupInfo, type DocStatus, type MyDocuments,
 } from '../hooks/useMyDocuments';
-import { needsShrink, shrinkImage } from '../lib/shrinkImage';
 
 axios.defaults.withCredentials = true;
 
-type PaperKind = 'cancelledCheque' | 'gstCertificate' | 'addressProof' | 'coi';
-type Kind = 'aadhaar' | 'selfie' | 'businessPhotos' | PaperKind;
+type Kind = 'aadhaar' | 'selfie' | 'businessPhotos' | 'pan' | 'cancelledCheque' | 'gstCertificate' | 'coi' | 'premisesProof';
 
-const PAPER_TILES: { kind: PaperKind; title: string; hint: string }[] = [
-  { kind: 'cancelledCheque', title: 'Cancelled cheque', hint: 'Cheque marked "cancelled"' },
-  { kind: 'gstCertificate', title: 'GST certificate', hint: 'GST registration certificate' },
-  { kind: 'addressProof', title: 'Rent or ownership proof', hint: 'Rent agreement or property paper' },
-  { kind: 'coi', title: 'Certificate of incorporation', hint: 'Only for a company or LLP' },
+// Same list and order the KYC wizard asks for (KycWizardCard). `paper` rows are not owed by fleet accounts or courier lines.
+const DOCS: { kind: Kind; title: string; hint: string; paper?: boolean }[] = [
+  { kind: 'aadhaar', title: 'Aadhaar card', hint: 'Of the company representative' },
+  { kind: 'pan', title: 'PAN card', hint: 'Of the company, or of the owner for a proprietorship', paper: true },
+  { kind: 'selfie', title: 'Live selfie', hint: 'Matched with your Aadhaar' },
+  { kind: 'businessPhotos', title: 'Office / warehouse photos', hint: 'At least 3, different angles' },
+  { kind: 'cancelledCheque', title: 'Cancelled cheque', hint: 'With the account holder name printed on it', paper: true },
+  { kind: 'gstCertificate', title: 'GST certificate', hint: 'Your GST registration certificate', paper: true },
+  { kind: 'premisesProof', title: 'Rent agreement / ownership proof', hint: 'Or a property tax receipt', paper: true },
+  { kind: 'coi', title: 'Certificate of incorporation', hint: 'Issued by the Registrar of Companies', paper: true },
 ];
+
+// How many of the required KYC documents are uploaded (same row rule as the list below) - feeds the Profile summary tile.
+export const kycProgress = (data: MyDocuments | null | undefined) => {
+  if (!data) return null;
+  const rows = DOCS.filter((d) => (!d.paper || data.needs?.papers) && (d.kind !== 'coi' || data.needs?.coi));
+  return {
+    done: rows.filter((d) => !!data.documents[d.kind]).length,
+    total: rows.length,
+    rejected: rows.some((d) => (data.documents[d.kind] as { status?: string } | null | undefined)?.status === 'rejected'),
+  };
+};
 
 const CATEGORY_LABELS: Record<string, string> = {
   serviceability: 'Serviceable pincodes',
@@ -43,12 +57,21 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 const categoryLabel = (c: string) => CATEGORY_LABELS[c] || c.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()) || 'Rate file';
 
+// Document | Status | Actions. On a phone the name takes its own line, status and actions sit under it.
+const COLS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_6rem_9.5rem]';
+// Plain text: colour is only for what needs attention, so exceptions stand out.
+const STATUS: Record<DocStatus, [string, string]> = {
+  verified: ['✓ Verified', 'text-slate-600 dark:text-[#8fb0cf]'],
+  pending: ['Under review', 'text-slate-600 dark:text-[#8fb0cf]'],
+  rejected: ['Rejected', 'font-semibold text-red-600'],
+};
+
 interface TileProps {
   title: string;
   hint: string;
   info: (DocInfo | PhotoGroupInfo) | null;
   kind: Kind;
-  showStatus: boolean; // false when the card header already shows the one status all documents share
+  locked: boolean; // KYC never submitted: documents go in together through the wizard, not row by row
   onReplaced: () => void;
 }
 
@@ -73,7 +96,7 @@ const PhotoThumb: React.FC<{ fileId: string; fileName?: string; index: number }>
   );
 };
 
-const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, showStatus, onReplaced }) => {
+const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, locked, onReplaced }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [selfieOpen, setSelfieOpen] = useState(false);
@@ -85,8 +108,7 @@ const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, showStatus, onR
     : [];
   const status = (info?.status ?? 'pending') as DocStatus;
 
-  const upload = async (files: File[]) => {
-    const picked = files.some(needsShrink) ? await Promise.all(files.map((f) => shrinkImage(f))) : files;
+  const upload = async (picked: File[]) => {
     if (picked.length === 0) return;
     if (isGroup && picked.length < 3) { toast.error('Please choose at least 3 photos.'); return; }
     for (const f of picked) {
@@ -113,22 +135,30 @@ const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, showStatus, onR
 
   const btn = 'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold';
 
-  // One line per document: name (+ photo thumbs) · status only if it differs from the card's · View/Replace.
-  // Upload date and file name live in the tooltip — they matter rarely and repeated on every row.
+  const [statusText, statusClass] = info ? STATUS[status] ?? STATUS.pending
+    : locked ? ['Not added', 'text-slate-500'] : ['Missing', 'font-semibold text-amber-600'];
+
+  // One table row per document. Upload date and file name live in the tooltip.
   return (
     <li className="py-1.5">
-      <div className="flex items-center gap-2" title={info ? `${hint} · uploaded ${formatDate(info.uploadedAt)}` : hint}>
-        <span className="min-w-0 flex-1 text-sm font-medium text-slate-800 dark:text-white">{title}</span>
-        {isGroup && files.map((f, i) => <PhotoThumb key={f.fileId} fileId={f.fileId} fileName={f.fileName} index={i + 1} />)}
-        {showStatus && info && <DocStatusBadge status={status} />}
-        {!isGroup && files.map((f) => (
-          <button key={f.fileId} onClick={() => openMyFile(f.fileId)} className={`${btn} text-slate-500 hover:bg-slate-100 hover:text-blue-600 dark:text-[#8fb0cf] dark:hover:bg-white/5`}>
-            <Eye size={13} /> View
-          </button>
-        ))}
-        <button onClick={startReplace} disabled={busy} className={`${btn} ${info ? 'text-slate-500 hover:text-blue-600 dark:text-[#8fb0cf] hover:bg-slate-100 dark:hover:bg-white/5' : 'bg-blue-600 text-white hover:bg-blue-700'} disabled:opacity-60`}>
-          {busy ? <Loader2 size={13} className="animate-spin" /> : info && <RefreshCw size={13} />} {info ? 'Replace' : 'Upload'}
-        </button>
+      <div className={COLS} title={info ? `${hint} · uploaded ${formatDate(info.uploadedAt)}` : hint}>
+        <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-slate-800 dark:text-white sm:col-span-1">
+          {title}
+          {isGroup && files.length > 0 && <span className="flex gap-1">{files.map((f, i) => <PhotoThumb key={f.fileId} fileId={f.fileId} fileName={f.fileName} index={i + 1} />)}</span>}
+        </span>
+        <span className={`text-xs ${statusClass}`}>{statusText}</span>
+        <span className="flex items-center justify-end gap-1">
+          {!isGroup && files.map((f) => (
+            <button key={f.fileId} onClick={() => openMyFile(f.fileId)} className={`${btn} text-slate-500 hover:bg-slate-100 hover:text-blue-600 dark:text-[#8fb0cf] dark:hover:bg-white/5`}>
+              <Eye size={13} /> View
+            </button>
+          ))}
+          {!locked && (
+            <button onClick={startReplace} disabled={busy} className={`${btn} ${info ? 'text-slate-500 hover:text-blue-600 dark:text-[#8fb0cf] hover:bg-slate-100 dark:hover:bg-white/5' : 'text-blue-600 ring-1 ring-blue-200 hover:bg-blue-50'} disabled:opacity-60`}>
+              {busy ? <Loader2 size={13} className="animate-spin" /> : info && <RefreshCw size={13} />} {info ? 'Replace' : 'Upload'}
+            </button>
+          )}
+        </span>
       </div>
       {status === 'rejected' && info && (
         <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
@@ -161,30 +191,35 @@ const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, showStatus, onR
 };
 
 // Data comes from the Profile page (it also feeds the Fleet row in Operations), so the API is called once.
-const MyDocumentsSection: React.FC<{ docs: ReturnType<typeof useMyDocuments> }> = ({ docs }) => {
+const MyDocumentsSection: React.FC<{ docs: ReturnType<typeof useMyDocuments>; flat?: boolean }> = ({ docs, flat }) => {
   const { data, loading, error, refresh } = docs;
-  // All uploaded and in the same state (the usual case) -> one badge in the header instead of one per row.
-  const infos = data ? [data.documents.aadhaar, data.documents.selfie, data.documents.businessPhotos,
-    ...PAPER_TILES.map((p) => data.documents[p.kind]).filter(Boolean)] : [];
-  const statuses = new Set(infos.map((i) => (i ? i.status ?? 'pending' : 'missing')));
-  const shared = statuses.size === 1 && !statuses.has('missing') ? ([...statuses][0] as DocStatus) : null;
-
+  const { kycDone, openKyc } = useKyc();
+  const locked = !kycDone && data?.kycStatus === 'not_started';
+  const rows = data ? DOCS.filter((d) => (!d.paper || data.needs?.papers) && (d.kind !== 'coi' || data.needs?.coi)) : [];
   return (
-    <SectionCard title="KYC documents" right={shared && <DocStatusBadge status={shared} />}>
+    <SectionCard flat={flat} title="KYC documents">
       <div className="space-y-3">
         {loading && <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={15} className="animate-spin" /> Loading your documents…</p>}
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         {data && (
           <>
+            <div>
+            <div className={`${COLS} hidden border-b border-slate-200 pb-1 text-xs text-slate-500 dark:border-[#1d3f5c] dark:text-[#8fb0cf] sm:grid`}>
+              <span>Document</span><span>Status</span><span className="text-right">Action</span>
+            </div>
             <ul className="divide-y divide-slate-100 dark:divide-[#1d3f5c]">
-              <DocTile kind="aadhaar" title="Aadhaar card" hint="Of the company representative" info={data.documents.aadhaar} showStatus={!shared} onReplaced={refresh} />
-              <DocTile kind="selfie" title="Live selfie" hint="Matched with your Aadhaar" info={data.documents.selfie} showStatus={!shared} onReplaced={refresh} />
-              <DocTile kind="businessPhotos" title="Office / warehouse photos" hint="At least 3, different angles" info={data.documents.businessPhotos} showStatus={!shared} onReplaced={refresh} />
-              {PAPER_TILES.map((p) => (
-                <DocTile key={p.kind} kind={p.kind} title={p.title} hint={p.hint} info={data.documents[p.kind] ?? null} showStatus={!shared} onReplaced={refresh} />
+              {rows.map((d) => (
+                <DocTile key={d.kind} kind={d.kind} title={d.title} hint={d.hint} info={data.documents[d.kind] ?? null} locked={locked} onReplaced={refresh} />
               ))}
             </ul>
+            </div>
+
+            {locked && (
+              <button type="button" onClick={openKyc} className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                Add documents
+              </button>
+            )}
 
             {data.rateFiles.length > 0 && (
               <div>

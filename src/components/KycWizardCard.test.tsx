@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import type React from 'react';
 import axios from 'axios';
 import KycWizardCard from './KycWizardCard';
 
@@ -23,23 +22,6 @@ const pick = (file: File) => fireEvent.change(document.querySelector('input[type
 
 beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ data: { success: true } } as any); });
 afterEach(() => cleanup());
-
-// The card opens on the list of documents; every step test begins after its Start button.
-const open = async (ui: React.ReactElement) => {
-  render(ui);
-  fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
-};
-
-describe('KycWizardCard — opening list', () => {
-  it('lists every document before step 1, marking the optional ones', async () => {
-    reply({}, { kycStatus: 'not_started' });
-    render(<KycWizardCard onComplete={() => {}} />);
-    expect(await screen.findByText('Business Location Photos')).toBeTruthy();
-    expect(screen.getByText('Aadhaar Card')).toBeTruthy();
-    expect(screen.getAllByText('Optional')).toHaveLength(2); // vehicle RC and driver DL
-    expect(screen.queryByText('Step 1 of 5')).toBeNull();
-  });
-});
 
 describe('KycWizardCard — which steps are shown', () => {
   it('a brand-new sole proprietor gets 7 steps, with the business papers before the optional RC / DL', async () => {
@@ -71,7 +53,7 @@ describe('KycWizardCard — which steps are shown', () => {
 
   it('only the rejected document is asked for again, as a single step', async () => {
     reply({ aadhaar: doc('rejected', 'Wrong photo'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('verified') });
-    await open(<KycWizardCard onComplete={() => {}} />);
+    render(<KycWizardCard onComplete={() => {}} />);
     expect(await screen.findByText('Step 1 of 1')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Aadhaar Card' })).toBeTruthy();
     expect(screen.getByText(/Wrong photo/)).toBeTruthy();
@@ -83,14 +65,14 @@ describe('KycWizardCard — which steps are shown', () => {
 
   it('documents still under review (pending) are left alone too', async () => {
     reply({ aadhaar: doc('rejected', 'Blurry'), selfie: doc('pending'), businessPhotos: photos('pending'), vehicleRc: doc('verified'), driverDl: doc('verified') });
-    await open(<KycWizardCard onComplete={() => {}} />);
+    render(<KycWizardCard onComplete={() => {}} />);
     expect(await screen.findByText('Step 1 of 1')).toBeTruthy();
   });
 
   it('several rejected documents become that many steps, in order, and skip the good ones', async () => {
     reply({ aadhaar: doc('rejected', 'A'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('rejected', 'B'), driverDl: doc('verified') },
       { vehicle: { vehicleNumber: 'GJ11Z7777', vehicleType: 'Open Truck' } });
-    await open(<KycWizardCard onComplete={() => {}} />);
+    render(<KycWizardCard onComplete={() => {}} />);
     expect(await screen.findByText('Step 1 of 2')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Aadhaar Card' })).toBeTruthy();
     pick(png());
@@ -108,7 +90,7 @@ describe('KycWizardCard — which steps are shown', () => {
 
   it('the heading says what is going on when only some documents are needed', async () => {
     reply({ aadhaar: doc('rejected', 'x'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('verified') });
-    await open(<KycWizardCard onComplete={() => {}} />);
+    render(<KycWizardCard onComplete={() => {}} />);
     expect(await screen.findByText('Re-upload Your Documents')).toBeTruthy();
     expect(screen.getByText(/1 document/i)).toBeTruthy();
   });
@@ -138,7 +120,7 @@ describe('KycWizardCard — what is submitted', () => {
   it('sends only the re-uploaded file; no vehicle or driver fields for documents that were not touched', async () => {
     reply({ aadhaar: doc('rejected', 'Wrong photo'), selfie: doc('verified'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('verified') });
     const onComplete = vi.fn();
-    await open(<KycWizardCard onComplete={onComplete} />);
+    render(<KycWizardCard onComplete={onComplete} />);
     await screen.findByText('Step 1 of 1');
     pick(png());
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
@@ -165,7 +147,7 @@ describe('KycWizardCard — what is submitted', () => {
 
   it('the live selfie step still captures a selfie when only the selfie was rejected', async () => {
     reply({ aadhaar: doc('verified'), selfie: doc('rejected', 'Face not visible'), businessPhotos: photos('verified'), vehicleRc: doc('verified'), driverDl: doc('verified') });
-    await open(<KycWizardCard onComplete={() => {}} />);
+    render(<KycWizardCard onComplete={() => {}} />);
     await screen.findByText('Step 1 of 1');
     fireEvent.click(screen.getByRole('button', { name: 'Capture selfie' }));
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));

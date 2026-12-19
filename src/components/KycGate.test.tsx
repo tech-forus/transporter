@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import axios from 'axios';
-import KycGate from './KycGate';
+import KycGate, { useKyc } from './KycGate';
 
 vi.mock('axios');
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { _id: 'o1' } }) }));
@@ -12,20 +12,24 @@ afterEach(cleanup);
 
 const status = (extra: object) => vi.mocked(axios.get).mockResolvedValue({ data: { success: true, kycStatus: 'not_started', documents: {}, ...extra } });
 
+// The gate draws no banner of its own; a page opens the wizard from its action.
+const Page = () => { const { openKyc } = useKyc(); return <><p>page</p><button onClick={openKyc}>Go public</button></>; };
+
 describe('KycGate', () => {
-  it('keeps the page usable with a KYC card, and opens the wizard from it', async () => {
+  it('shows the page with no KYC banner, and opens the wizard when the page asks', async () => {
     status({});
-    render(<KycGate><p>page</p></KycGate>);
+    render(<KycGate><Page /></KycGate>);
     await waitFor(() => expect(screen.getByText('page')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Start KYC' }));
+    expect(screen.queryByText('Finish your KYC')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Go public' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByText('Complete Your KYC')).toBeTruthy());
     expect(screen.getByText('Aadhaar Card')).toBeTruthy();
   });
   it('asks an aggregator for Aadhaar, and lets it skip the vehicle and driver papers', async () => {
     status({ aggregator: true });
-    render(<KycGate><p>page</p></KycGate>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Start KYC' }));
+    render(<KycGate><Page /></KycGate>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Go public' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByText('Aadhaar Card')).toBeTruthy());
     expect(screen.getByText(/of 7/)).toBeTruthy();

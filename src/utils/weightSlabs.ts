@@ -4,6 +4,12 @@
 export type Zones = Record<string, Record<string, number>>;
 export type Slab = { fromKg: number; toKg?: number | null; zoneRates: Zones };
 
+/** Zone-table row order: zones that have a price first, then by name (same name order as the columns). */
+export function sortOrigins(table: Zones): string[] {
+  const priced = (o: string) => Object.values(table[o] || {}).some((v) => Number(v) > 0);
+  return Object.keys(table).sort((a, b) => Number(priced(b)) - Number(priced(a)) || a.localeCompare(b));
+}
+
 /** Sets every band's end from the next heavier band; keeps the list order (so a band being edited does not jump). */
 export function withBandEnds(slabs: Slab[]): Slab[] {
   const starts = slabs.map((s) => Number(s.fromKg) || 0).filter((n) => n > 0).sort((a, b) => a - b);

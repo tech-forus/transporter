@@ -3,9 +3,8 @@ import React, { useState, useEffect, useRef, ChangeEvent, FormEvent } from "reac
 import axios from "axios";
 import toast from "react-hot-toast";
 import { API_BASE_URL } from "../config/apiConfig";
-import { useInviterName, withShipper } from "../hooks/useInviterName";
 import { getStoredReferral, getStoredTransporterReferral } from "../utils/referral";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   DollarSign,
   ChevronDown,
@@ -26,12 +25,13 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Cookies from "js-cookie";
-import ZoneRateMatrix from "../components/ZoneRateMatrix";
+import ZoneRateMatrix, { type ZonePincodeEntry } from "../components/ZoneRateMatrix";
 import ZoneSelectionWizard from "../components/ZoneSelectionWizard";
+import { requestGoPublic, usePublicStatus } from "../components/GoPublicCard";
+import { keepLinkedRates } from "../components/GoLiveChoices";
 import SetupProgressPanel, { type SetupStep } from "../components/SetupProgressPanel";
 import TruckProgressAnimation from "../components/TruckProgressAnimation";
 import { useRateSetup } from "../hooks/useRateSetup";
-import ZoneSummaryPanel, { type ZonePincodeEntry } from "../components/ZoneSummaryPanel";
 import { useReportIframeHeight } from "../hooks/useReportIframeHeight";
 import {
   DEFAULT_PRICE_RATE as SHARED_DEFAULT_PRICE_RATE,
@@ -49,8 +49,9 @@ import PickupReachCard, { type PickupChoice } from "../components/PickupReachCar
 import ReversePickupToggle from "../components/ReversePickupToggle";
 import PickupCutoffField from "../components/PickupCutoffField";
 import { parsePincodePriceRows } from "../lib/pincodePriceSheet";
+import OnboardPage from "./OnboardPage";
 import ReviewDecisionsModal from "../components/ReviewDecisionsModal";
-import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
+import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, askableReview, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
 import { Upload, X, CheckCircle2, Undo2 } from "lucide-react";
 import OdaPicker, { readOda, writeOda, odaSummary } from "../components/OdaPicker";
@@ -129,7 +130,7 @@ const NUMBER_FIELD_MAX = {
 // active for that row (FLAT → fixed, % ON BASE → variable) needs a value
 // greater than 0. Zero doesn't count as "filled": it's indistinguishable
 // from an empty field, and a vendor that genuinely charges nothing for one
-// of these should still make that an explicit, deliberate entry.
+// of these types 0 on purpose (tracked in zeroOk).
 const MANDATORY_CHARGE_FIELDS: Array<{ key: keyof PriceRate; label: string }> = [
   { key: 'docketCharges', label: 'Docket Charges' },
   { key: 'fuel', label: 'Fuel Surcharge' },
@@ -302,6 +303,10 @@ export default function AddPrice() {
   const inviter = useInviterName();
   const wShipper = withShipper(inviter);
   const navigate = useNavigate();
+  const location = useLocation();
+  const backFrom = (location.state as { from?: string } | null)?.from;
+  // "Make public" was pressed, here or before there were any rates: saving also goes public.
+  const publishOnSave = !!backFrom || !!(location.state as { publish?: boolean } | null)?.publish;
   const token = Cookies.get("authToken");
 
   // Distinguishes "returning, already-signed-up transporter opened this from
@@ -328,6 +333,7 @@ export default function AddPrice() {
   });
   useEffect(() => { try { localStorage.setItem('transporter_pickup', JSON.stringify(pickup)); } catch { /* storage blocked */ } }, [pickup]);
   const { user: authUser, loginWithToken } = useAuth();
+  const { status: publicStatus } = usePublicStatus();
   // Rates already saved on this account (null when unknown, e.g. mid-signup with no session yet).
   const { hasRates: accountHasRates } = useRateSetup();
   const [returningCheckDone, setReturningCheckDone] = useState(false);
@@ -359,7 +365,6 @@ export default function AddPrice() {
   // either upload more documents or fill just the gap manually.
   const [showUploadStep, setShowUploadStep] = useState(false);
   const [uploadDismissed, setUploadDismissed] = useState(false);
-  const wShipper = withShipper(useInviterName());
   const [uploadFiles, setUploadFiles] = useState<UploadItem[]>([]);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'processing' | 'success' | 'failed'>('idle');
   // Kept for debugging in React DevTools only — never rendered (transporters see TruckProgressAnimation).
@@ -410,6 +415,7 @@ export default function AddPrice() {
   const [zonePincodeData, setZonePincodeData] = useState<ZonePincodeEntry[]>(() => loadZonePincodes() as ZonePincodeEntry[]);
   const [zoneRates, setZoneRates] = useState<number[][]>([]);
   const [pickupEditSignal, setPickupEditSignal] = useState(0);
+  const [showReverseError, setShowReverseError] = useState(false);
   const [loading, setLoading] = useState(false);
   // Synchronous guard against a double-submit race: a fast double-click/
   // double-Enter can fire handleSubmit twice before React re-renders the
@@ -429,7 +435,7 @@ export default function AddPrice() {
   // What the document reader filled in (this session). Sent with the save so what the user changed from it is kept as reader corrections.
   const extractionReadRef = useRef<{ carrier: string; priceRate: PriceRate } | null>(null);
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>(() => {
-    try { return JSON.parse(localStorage.getItem(REVIEW_STORAGE_KEY) || '[]'); } catch { return []; }
+    try { return askableReview<ReviewItem>(JSON.parse(localStorage.getItem(REVIEW_STORAGE_KEY) || '[]')); } catch { return []; }
   });
   // The "things to check" pop-up: opens by itself the first time points appear, and again from the slim row.
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -449,8 +455,6 @@ export default function AddPrice() {
   const [editingCharge, setEditingCharge] = useState<Record<string, boolean>>({});
   // Why the last Save failed, in words the user can act on. Shown as a banner (a toast disappears before it is read).
   const [saveError, setSaveError] = useState<string | null>(null);
-  // "Enter manually" was chosen on purpose, even though AI filled the form.
-  const [manualPicked, setManualPicked] = useState(false);
 
   // Undo for the charges table: a first-time user exploring may change a charge by accident. Each pause in editing
   // keeps one snapshot (charges + their unit), and Undo steps back through them.
@@ -483,11 +487,14 @@ export default function AddPrice() {
 
   // Docket/Fuel/GST/ROV must be filled before the user can leave
   // this step or save the vendor — see MANDATORY_CHARGE_FIELDS above.
+  const [zeroOk, setZeroOk] = useState<Set<string>>(new Set());
+  const markTyped = (key: string, raw: string) => setZeroOk(prev => { const n = new Set(prev); if (raw === '') n.delete(key); else n.add(key); return n; });
   const missingMandatoryFields = MANDATORY_CHARGE_FIELDS.filter(({ key }) => {
     const unit = unitMode[key as string] ?? 'FLAT';
     const data = priceRate[key] as unknown as VariableFixed;
     const value = unit === '% ON BASE' ? data?.variable : data?.fixed;
-    return !(value > 0);
+    // 0 is a real answer (e.g. no fuel surcharge) once the user has typed it; an untouched empty field is not.
+    return !(value > 0 || (value === 0 && zeroOk.has(key as string)));
   });
   const mandatoryChargesComplete = missingMandatoryFields.length === 0;
   // Errors stay invisible until the user actually tries to move on — no red
@@ -721,7 +728,9 @@ export default function AddPrice() {
   useEffect(() => {
     // A draft already on this device (typed charges, a zone matrix, picked pincodes) means they chose manual entry before:
     // do not send them back to the upload screen on every visit.
-    if (returningCheckDone && isReturningTransporter && !wasAiPrefilled && !uploadDismissed && !hasUnsavedPricingDraft()) {
+    // The dashboard's "Upload contract" asks for this screen even when a draft is already on the device.
+    const asked = !!(location.state as { upload?: boolean } | null)?.upload;
+    if (returningCheckDone && isReturningTransporter && !uploadDismissed && (asked || (!wasAiPrefilled && !hasUnsavedPricingDraft()))) {
       setShowUploadStep(true);
     }
   }, [returningCheckDone, isReturningTransporter, wasAiPrefilled, uploadDismissed]);
@@ -871,10 +880,11 @@ export default function AddPrice() {
             ...((priceRate as any).surcharges ? { surcharges: undefined } : {}),
             ...((priceRate as any).terms ? { terms: undefined } : {}),
           });
-          if (parsed.extras.review.length) {
-            try { localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(parsed.extras.review)); } catch { /* not shown */ }
-            setReviewItems(parsed.extras.review);
-            parsed.extras.review.forEach(r => appendLog(`[CHECK] ${r.field}: ${r.reason}`));
+          const toAsk = askableReview(parsed.extras.review);
+          if (toAsk.length) {
+            try { localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(toAsk)); } catch { /* not shown */ }
+            setReviewItems(toAsk);
+            toAsk.forEach(r => appendLog(`[CHECK] ${r.field}: ${r.reason}`));
           }
         }
         const zm = mergeZonesInto(workingZoneLabels, workingZoneRates, parsed.zoneLabels, parsed.zoneMatrix);
@@ -982,17 +992,18 @@ export default function AddPrice() {
     zones: { zoneCode: string }[];
     serviceability: { pincode: string; zone: string }[];
   }) => {
-    const labels = zones.map(z => z.zoneCode);
+    // A pincode already priced keeps its zone (the rate card's own, e.g. "Delhi-NCR"); only new ones take the picker's zone.
+    const existing = new Map(zonePincodeData.map(e => [Number(e.pincode), e]));
+    const pincodeData: ZonePincodeEntry[] = serviceability.map(s => existing.get(Number(s.pincode))
+      ?? { pincode: Number(s.pincode), isOda: false, zone: s.zone });
+    const used = new Set(pincodeData.map(e => e.zone));
+    const labels = [...zoneLabels.filter(z => used.has(z)), ...zones.map(z => z.zoneCode).filter(z => used.has(z) && !zoneLabels.includes(z))];
     setZoneRates(labels.map(from => labels.map(to => {
       const i = zoneLabels.indexOf(from);
       const j = zoneLabels.indexOf(to);
       return i >= 0 && j >= 0 ? zoneRates[i]?.[j] || 0 : 0;
     })));
     setZoneLabels(labels);
-    const odaByPincode = new Map(zonePincodeData.map(e => [e.pincode, e.isOda]));
-    const pincodeData: ZonePincodeEntry[] = serviceability.map(s => ({
-      pincode: Number(s.pincode), isOda: odaByPincode.get(Number(s.pincode)) ?? false, zone: s.zone,
-    }));
     setZonePincodeData(pincodeData);
     // Same keys loadFromStorage reads, so a reload keeps the picked zones.
     try {
@@ -1000,7 +1011,7 @@ export default function AddPrice() {
       sessionStorage.setItem('zones', JSON.stringify(labels));
     } catch { /* storage full/blocked — zones stay in memory for this visit */ }
     setShowZonePicker(false);
-    setStep(mandatoryChargesComplete ? lastStep : 0);
+    setStep(0); // zone rates come first now
   };
 
   // The zone-sheet upload that used to sit on the rates step is gone (the upload screen and "Enter manually" cover it).
@@ -1130,7 +1141,14 @@ export default function AddPrice() {
     }
     if (!hasAnyZoneRate) {
       toast.error('Fill at least one zone rate before saving.');
-      setStep(lastStep);
+      setStep(0);
+      return;
+    }
+    if ((priceRate as any).reversePickup === undefined) {
+      setShowReverseError(true);
+      setStep(0);
+      toast.error('Answer "Do you do reverse pickup?" before continuing.');
+      setTimeout(() => document.getElementById('reversePickupQuestion')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
       return;
     }
     isSubmittingRef.current = true;
@@ -1150,6 +1168,8 @@ export default function AddPrice() {
     // anyone who logged in later than that (confirmed live 2026-09-22).
     if (isReturningTransporter) {
       try {
+        // Done at save, not when the upload screen opens: an abandoned upload changes nothing. If it fails, nothing is saved.
+        if (backFrom) await keepLinkedRates();
         await axios.put(`${API_BASE_URL}/api/transporter/auth/pricing`, {
           priceRate: priceRateForSave(priceRate, unitMode), zoneRates: zr, service: zonePincodeData, ...pickupForSave,
           ...(extractionReadRef.current ? { extractionRead: { carrier: extractionReadRef.current.carrier, priceRate: priceRateForSave(extractionReadRef.current.priceRate, unitMode) } } : {}),
@@ -1171,7 +1191,20 @@ export default function AddPrice() {
         if (authUser?.actingFor) {
           try { const r = await axios.post(`${API_BASE_URL}/api/transporter/lines/manage-exit`); loginWithToken(r.data.token); navigate('/lines'); return; } catch { /* fall through to the dashboard */ }
         }
-        navigate('/dashboard');
+        // KYC is the next setup step; the dashboard only once it has been sent.
+        // An invited transporter finishes on the dashboard, where the go-public popup is.
+        let next = backFrom ?? (publishOnSave || publicStatus?.eligible ? '/overview' : '/dashboard');
+        // These were uploaded as the public card (the button said so): go public now, or on KYC approval.
+        let celebrate: string | undefined;
+        if (publishOnSave) {
+          try { celebrate = await requestGoPublic(undefined, true); }
+          catch (e: any) { toast.error(e?.response?.data?.message || 'Rates saved, but we could not make them public. Try again from the dashboard.'); }
+        }
+        try {
+          const { data } = await axios.get(`${API_BASE_URL}/api/transporter/kyc/status`, { withCredentials: true });
+          if (!data?.managedByOrganisation && ['not_started', 'rejected'].includes(data?.kycStatus)) next = '/transporter-kyc';
+        } catch { /* status unknown: the dashboard still offers KYC */ }
+        navigate(next, celebrate && next !== '/transporter-kyc' ? { state: { celebrate } } : undefined);
       } catch (err: any) {
         const msg = err.response?.data?.message || 'Save failed. Please check your internet and try again.';
         setSaveError(msg);
@@ -1257,6 +1290,13 @@ export default function AddPrice() {
     setPickup(next);
     if (next.pincode === pickup.pincode || next.pincode.length !== 6) return;
     const zone = zonePincodeData.find(e => String(e.pincode) === next.pincode)?.zone;
+    // A new pincode outside the chosen pickup zones replaces them, so the two never contradict each other.
+    if (zone && originZones.length && !originZones.includes(zone)) setOriginZones([zone]);
+    moveRateRow(zone);
+  };
+  const originZones = ((priceRate as any).originZones as string[] | undefined) ?? [];
+  const setOriginZones = (z: string[]) => setPriceRate(p => ({ ...p, originZones: z.length ? z : undefined } as PriceRate));
+  const moveRateRow = (zone?: string) => {
     const to = zone ? zoneLabels.indexOf(zone) : -1;
     const filled = zoneRates.map((row, i) => (row.some(v => v > 0) ? i : -1)).filter(i => i >= 0);
     if (to < 0 || filled.length !== 1 || filled[0] === to) return;
@@ -1271,7 +1311,7 @@ export default function AddPrice() {
   // Never skip: the user must always SEE the rates they are about to save. Skipping left a review step with
   // only a collapsed "Zones added" card, so a complete matrix looked like "no zone rates".
   const skipMatrixStep = false;
-  const stepLabels = skipMatrixStep ? ['Charges', 'Review'] : ['Charges', 'Rates'];
+  const stepLabels = skipMatrixStep ? ['Review', 'Charges'] : ['Rates', 'Charges']; // charges last: the price check needs the zone rates first
   const lastStep = stepLabels.length - 1;
 
   // Same "no zones found" signal already used for the inline banner below
@@ -1298,13 +1338,19 @@ export default function AddPrice() {
     // Backstop matching the Next button's own disabled state — guards any
     // other caller (not just the button click) against advancing mid-read.
     if (isPendingAiCreation && aiExtractionStatus === 'processing') return;
-    if (step === 0 && !mandatoryChargesComplete) {
-      setShowValidationErrors(true);
-      toast.error(`Please fill in: ${missingMandatoryFields.map(f => f.label).join(', ')}`);
-      return;
-    }
     if (step === 0 && wrongDocumentUploaded) {
       setShowWrongDocModal(true);
+      return;
+    }
+    // Zone rates are the first step now; the charges (last step) are checked when saving.
+    if (step === 0 && zoneLabels.length > 0 && !hasAnyZoneRate) {
+      toast.error('Fill at least one zone rate before continuing.');
+      return;
+    }
+    if (step === 0 && (priceRate as any).reversePickup === undefined) {
+      setShowReverseError(true);
+      toast.error('Answer "Do you do reverse pickup?" before continuing.');
+      setTimeout(() => document.getElementById('reversePickupQuestion')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
       return;
     }
     setStep(s => Math.min(s + 1, lastStep));
@@ -1335,6 +1381,7 @@ export default function AddPrice() {
     if (showZoneUploadPanel) { setShowZoneUploadPanel(false); return; }
     if (step > 0) { goBack(); return; }
     if (isReturningTransporter && !showUploadStep) { openUploadScreen(); return; }
+    if (backFrom) { navigate(backFrom); return; }
     if (isReturningTransporter) {
       // Nothing is saved to the account until Save on the last step: say so before leaving (the draft stays on this device).
       if (hasUnsavedPricingDraft() && !window.confirm('Leave without saving? What you entered is kept on this device, but your rates are only saved to your account when you press Save on the last step.')) return;
@@ -1374,35 +1421,58 @@ export default function AddPrice() {
   const leaveUploadScreen = () => { setShowUploadStep(false); setUploadDismissed(true); };
   const goToStep = (n: number) => { leaveUploadScreen(); setShowZonePicker(false); setStep(n); };
   const openZonePicker = () => { leaveUploadScreen(); setShowZonePicker(true); };
+  // Guided setup saved the rates: KYC is the next step if not yet sent, else the dashboard (same rule as the wizard's own save).
+  const finishGuidedSetup = async () => {
+    let next = backFrom ?? '/dashboard';
+    try {
+      const { data } = await axios.get(`${API_BASE_URL}/api/transporter/kyc/status`, { withCredentials: true });
+      if (!data?.managedByOrganisation && ['not_started', 'rejected'].includes(data?.kycStatus)) next = '/transporter-kyc';
+    } catch { /* status unknown: the dashboard still offers KYC */ }
+    navigate(next);
+  };
   const openUploadScreen = () => { setShowZonePicker(false); setShowUploadStep(true); };
 
-  const onUploadScreen = showUploadStep;
+  const [guidedStage, setGuidedStage] = useState<'charges' | 'rates' | null>(null); // review phase of the guided upload
+  const [guidedJump, setGuidedJump] = useState<{ stage: 'charges' | 'rates'; n: number } | null>(null); // steps-panel click -> guided screen
+  const onUploadScreen = showUploadStep && !guidedStage;
   const onZonePicker = !onUploadScreen && showZonePicker;
   const onStep = (n: number) => !onUploadScreen && !onZonePicker && step === n;
-  const rateCardChosen = !isReturningTransporter || uploadDismissed || wasAiPrefilled;
+  // A restored draft has zones already: the contract step is behind them, not "still to open".
+  const rateCardChosen = !isReturningTransporter || uploadDismissed || wasAiPrefilled || zoneLabels.length > 0;
+  // KYC is a setup step only while it is still to be sent (same rule as where Save goes next).
+  const [kycDue, setKycDue] = useState(true);
+  useEffect(() => {
+    if (!isReturningTransporter) return;
+    axios.get(`${API_BASE_URL}/api/transporter/kyc/status`, { withCredentials: true })
+      .then(({ data }) => setKycDue(!data?.managedByOrganisation && !['submitted', 'verified', 'exempt'].includes(data?.kycStatus)))
+      .catch(() => { /* status unknown: keep showing the step */ });
+  }, [isReturningTransporter]);
+
   const setupSteps: SetupStep[] = [
     { key: 'company', label: 'Company details', status: 'done' },
     {
       key: 'ratecard', label: 'Rate contract',
-      status: onUploadScreen ? 'current' : rateCardChosen ? 'done' : 'todo',
-      hint: onUploadScreen ? 'Upload or enter manually' : rateCardChosen ? (wasAiPrefilled ? 'Read from your documents' : 'Entering manually') : undefined,
+      status: onUploadScreen ? 'current' : (guidedStage || rateCardChosen) ? 'done' : 'todo',
+      hint: guidedStage ? 'Read from your documents' : onUploadScreen ? 'Upload or enter manually' : wasAiPrefilled ? 'Read from your documents' : uploadDismissed ? 'Entering manually' : undefined,
       onClick: isReturningTransporter ? openUploadScreen : undefined,
     },
     {
       key: 'zones', label: 'Service zones',
-      status: onZonePicker ? 'current' : zoneLabels.length > 0 ? 'done' : 'todo',
-      hint: zoneLabels.length > 0 && !onZonePicker
+      // Guided upload: the zones and pincodes were read from the user's list and live in the guided screen until it saves,
+      // so this wizard's own picker would open empty. Show it done and leave it unclickable, like Charges and Zone rates.
+      status: guidedStage ? 'done' : onZonePicker ? 'current' : zoneLabels.length > 0 ? 'done' : 'todo',
+      hint: guidedStage ? 'Read from your pincode list' : zoneLabels.length > 0 && !onZonePicker
         ? `${zoneLabels.length} zone${zoneLabels.length === 1 ? '' : 's'} · ${zonePincodeData.length.toLocaleString()} pincodes`
         : undefined,
-      onClick: openZonePicker,
+      onClick: guidedStage ? undefined : openZonePicker,
     },
-    { key: 'charges', label: 'Charges', status: onStep(0) ? 'current' : mandatoryChargesComplete ? 'done' : 'todo', onClick: () => goToStep(0) },
     {
-      key: 'rates', label: 'Zone rates & review',
-      status: onStep(lastStep) ? 'current' : hasAnyZoneRate ? 'done' : 'todo',
-      onClick: () => goToStep(lastStep),
+      key: 'rates', label: 'Zone rates',
+      status: guidedStage ? (guidedStage === 'rates' ? 'current' : 'done') : onStep(0) ? 'current' : hasAnyZoneRate ? 'done' : 'todo',
+      onClick: guidedStage ? () => setGuidedJump({ stage: 'rates', n: Date.now() }) : () => goToStep(0),
     },
-    { key: 'kyc', label: 'KYC documents', status: 'todo', hint: 'Next, after you save' },
+    { key: 'charges', label: 'Charges & price check', status: guidedStage ? (guidedStage === 'charges' ? 'current' : 'todo') : onStep(lastStep) ? 'current' : mandatoryChargesComplete ? 'done' : 'todo', onClick: guidedStage ? () => setGuidedJump({ stage: 'charges', n: Date.now() }) : () => goToStep(lastStep) },
+    ...(kycDue ? [{ key: 'kyc', label: 'KYC documents', status: 'todo' as const, hint: 'Next, after you save' }] : []),
   ];
   const withPanel = (content: React.ReactNode) => (
     <div className="lg:pr-[17rem]">
@@ -1570,8 +1640,8 @@ export default function AddPrice() {
             <input
               type="number" min={0} max={max.fixed}
               className={cellInputClass} placeholder="-"
-              value={data?.fixed || ""}
-              onChange={e => handleRateChange(key, "fixed", e, max.fixed)}
+              value={data?.fixed || (zeroOk.has(key as string) && isMandatory ? "0" : "")}
+              onChange={e => { markTyped(key as string, e.target.value); handleRateChange(key, "fixed", e, max.fixed); }}
             />
           )}
         </td>
@@ -1580,8 +1650,8 @@ export default function AddPrice() {
             <input
               type="number" step="0.01" min={0} max={max.variable}
               className={cellInputClass} placeholder="-"
-              value={data?.variable || ""}
-              onChange={e => handleRateChange(key, "variable", e, max.variable)}
+              value={data?.variable || (zeroOk.has(key as string) && isMandatory ? "0" : "")}
+              onChange={e => { markTyped(key as string, e.target.value); handleRateChange(key, "variable", e, max.variable); }}
             />
           )}
         </td>
@@ -1619,69 +1689,20 @@ export default function AddPrice() {
        further scroll room to reach it. */
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-[#08141f] font-sans py-4 px-4 pb-24">
-        <div className="container mx-auto max-w-5xl">
+        <div className={`container mx-auto ${guidedStage ? 'max-w-none' : 'max-w-5xl'}`}>
           {withPanel(
-          <div className="mx-auto max-w-xl bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200/60 dark:border-[#1d3f5c] p-5 sm:p-6">
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Add your routes & rates</h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-[#8fb0cf]">
-              {`Upload your rate contract${wShipper} and your pincode list. PDF, Excel, CSV, Word or photos all work. We read them for you.`}
-            </p>
+          <div className={`mx-auto ${guidedStage ? 'max-w-none' : 'max-w-xl'} bg-white dark:bg-[#0d2438] rounded-2xl shadow-lg border border-slate-200/60 dark:border-[#1d3f5c] p-5 sm:p-6`}>
+            {backFrom && (
+              <button type="button" onClick={() => navigate(backFrom)} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-[#8fb0cf]">
+                <ArrowLeft size={15} /> Back
+              </button>
+            )}
+            {/* From the go-live popup this is the public card, not the one agreed with the inviting shipper. */}
 
             {(uploadStatus === 'idle' || uploadStatus === 'failed') && (
-              <>
-                <div
-                  className="mt-4 border-2 border-dashed border-slate-300 dark:border-[#1d3f5c] rounded-xl p-5 text-center cursor-pointer hover:border-blue-400 dark:hover:border-blue-500 transition-colors"
-                  onClick={() => uploadFileInputRef.current?.click()}
-                  onDragOver={e => e.preventDefault()}
-                  onDrop={e => { e.preventDefault(); if (e.dataTransfer.files) addUploadFiles(e.dataTransfer.files); }}
-                >
-                  <Upload size={24} className="mx-auto text-slate-400 dark:text-[#6f93b8]" />
-                  <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-white">Tap to choose files, or drag them here</p>
-                  <p className="text-xs text-slate-400 dark:text-[#6f93b8] mt-0.5">Up to {MAX_UPLOAD_FILES} files, 10 MB each</p>
-                  <input
-                    ref={uploadFileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    accept={Array.from(ACCEPTED_EXTENSIONS).join(',')}
-                    onChange={e => { if (e.target.files) addUploadFiles(e.target.files); e.target.value = ''; }}
-                  />
-                </div>
-
-                {uploadFiles.length > 0 && (
-                  <div className="mt-3 space-y-1.5">
-                    {uploadFiles.map(f => (
-                      <div key={f.id} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-[#1d3f5c] rounded-lg">
-                        <span className="text-xs font-medium text-slate-700 dark:text-white truncate">{f.file.name}</span>
-                        <button type="button" onClick={() => removeUploadFile(f.id)} className="text-slate-400 dark:text-[#6f93b8] hover:text-red-500 flex-shrink-0">
-                          <X size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {uploadError && (
-                  <p className="mt-3 text-xs font-semibold text-red-600 dark:text-red-400">{uploadError}</p>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => runExtractionAndApply()}
-                  disabled={uploadFiles.length === 0}
-                  className="mt-4 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg shadow-sm transition-colors"
-                >
-                  <Sparkles size={15} /> Read my documents
-                </button>
-
-                <button
-                  type="button"
-                  onClick={dismissUploadStep}
-                  className="mt-2 w-full text-center text-xs font-semibold text-slate-400 dark:text-[#6f93b8] hover:text-slate-600 dark:hover:text-[#8fb0cf] py-1.5"
-                >
-                  I don't have documents — enter details manually
-                </button>
-              </>
+              <div className="mt-4">
+                <OnboardPage embedded onStage={setGuidedStage} jumpTo={guidedJump} title={<h1 className="text-lg font-bold text-slate-900 dark:text-white">Upload your {backFrom ? 'public rate contract' : `rate contract${wShipper}`} and your pincode list</h1>} onManual={openZonePicker} onDone={finishGuidedSetup} />
+              </div>
             )}
 
             {/* Friendly animation only — the raw extraction log (uploadLogs) is never shown to transporters. */}
@@ -1758,7 +1779,7 @@ export default function AddPrice() {
               </div>
               <p className="text-sm text-slate-500 dark:text-[#8fb0cf]">
                 Choose zones, then cities, then pincodes. Press <b>Apply Selection</b> when done — you'll set a rate between each pair of zones next.
-                {zoneLabels.length > 0 && ' Applying replaces your current zones; rates you already entered are kept for zones that stay.'}
+                {zoneLabels.length > 0 && ' Pincodes already in a zone keep it and its rate. Newly ticked pincodes go into the zones shown here: add their rates next.'}
               </p>
               <ZoneSelectionWizard
                 onComplete={applyPickedZones}
@@ -1800,7 +1821,7 @@ export default function AddPrice() {
             <ArrowLeft size={15} /> Back
           </button>
 
-          <div className="flex items-center gap-3 flex-1 justify-center min-w-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             {/* On mobile the "— for CompanyName" subtitle is dropped rather than
                 squeezed — a shrinking min-w-0 wrapper let the title's own text
                 overflow past its allotted space and visually collide with the
@@ -1817,20 +1838,11 @@ export default function AddPrice() {
                   "save and continue is getting iced with price config...
                   just below header". truncate+min-w-0 lets it ellipsis
                   instead of overflowing when space is actually tight. */}
-              <h1 className="text-base font-semibold text-slate-900 truncate min-w-0">Price Configuration</h1>
-              <span className="hidden sm:inline text-sm text-slate-300 flex-shrink-0">—</span>
-              <span className="hidden sm:inline text-base text-slate-500 truncate">
-                for <span className="font-bold text-blue-600">{transporterName || "your new transporter"}</span>
-              </span>
+              <h1 className="text-lg font-bold text-slate-900 dark:text-white truncate min-w-0">{step === 0 ? 'Check your zone rates' : 'Check your charges'}</h1>
+              {transporterName && <span className="hidden sm:inline truncate text-sm text-slate-500 dark:text-[#8fb0cf]">{transporterName}</span>}
             </div>
             <div className="hidden md:block h-4 w-px bg-slate-200 flex-shrink-0" />
             <div className="hidden md:flex lg:hidden flex-shrink-0">{renderStepper()}</div>
-            {wasAiPrefilled && (
-              <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-100 text-slate-600 flex-shrink-0">
-                <Sparkles size={12} className="text-blue-600 flex-shrink-0" />
-                <span className="text-xs font-medium whitespace-nowrap">AI pre-filled</span>
-              </div>
-            )}
           </div>
 
           {step !== lastStep ? (
@@ -1869,7 +1881,7 @@ export default function AddPrice() {
             >
               {loading
                 ? <><Loader2 className="animate-spin" size={15} />Saving...</>
-                : <><FileText size={15} /> Save & Continue</>
+                : <><FileText size={15} /> {publishOnSave ? 'Save & make public' : 'Save & Continue'}</>
               }
             </button>
           )}
@@ -1912,48 +1924,14 @@ export default function AddPrice() {
         {/* AI Pre-fill banner — shown inline in the header on lg+ screens now;
             this stacked version only appears below that, where the header row
             wraps and there's no room for the inline badge. */}
-        {wasAiPrefilled && (
+        {wasAiPrefilled && step === 0 && (
           <div className="lg:hidden mx-auto max-w-fit flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-600">
             <Sparkles size={12} className="text-blue-600 flex-shrink-0" />
             <span className="text-xs font-medium">AI pre-filled. Check the values before you submit.</span>
           </div>
         )}
 
-        {/* How to fill the rates: two equal choices, always visible (the separate upload screen is skipped whenever a
-            rates draft already exists on this device, so on its own it could flash and vanish). */}
-        {isReturningTransporter && (
-          <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-[#1d3f5c] dark:bg-[#0d2438]" role="radiogroup" aria-label="How do you want to add your rates?">
-            {([
-              { key: 'ai', on: wasAiPrefilled && !manualPicked, icon: <Sparkles size={16} />, title: 'Fill automatically with AI', text: `Upload your rate contract${wShipper} (PDF, Excel or photo). We read the charges and zones.`, onClick: () => { setManualPicked(false); openUploadScreen(); } },
-              { key: 'manual', on: !wasAiPrefilled || manualPicked, icon: <FileText size={16} />, title: 'Enter manually', text: 'Type your charges and pick the areas you serve.', onClick: () => {
-                // Close any upload screen and take them to the charges table, so the click visibly does something.
-                setManualPicked(true); setShowZonePicker(false); setShowUploadStep(false); setUploadDismissed(true);
-                setStep(0);
-                setTimeout(() => document.getElementById('addPriceForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-                toast('Type your charges in the table below. Anything you change can be undone.', { icon: '✍️' });
-              } },
-            ] as const).map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                role="radio"
-                aria-checked={o.on}
-                title={o.text}
-                onClick={o.onClick}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${o.on ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-blue-50 dark:text-white'}`}
-              >
-                {o.icon}{o.title}
-              </button>
-            ))}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-[#8fb0cf]">
-              {wasAiPrefilled && !manualPicked ? `Upload your rate contract${wShipper} (PDF, Excel or photo). We read the charges and zones.` : 'Type your charges and pick the areas you serve.'}
-            </p>
-          </div>
-        )}
-
-        <form id="addPriceForm" onSubmit={handleSubmit} className="space-y-2">
+        <form id="addPriceForm" onSubmit={handleSubmit} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault(); }} className="space-y-2">
 
           {reviewOpen && reviewItems.length > 0 && (
             <ReviewDecisionsModal
@@ -1965,13 +1943,12 @@ export default function AddPrice() {
                 minWeight: Number(priceRate.minWeight) || 0,
                 setRovBasis: (basis) => setPriceRate(prev => ({ ...prev, rovCharges: { ...(prev.rovCharges as any), basis } })),
                 setMinWeight: (kg) => setPriceRate(prev => ({ ...prev, minWeight: kg })),
-                openZones: () => { setReviewOpen(false); setShowZonePicker(true); },
-                openTable: () => setReviewOpen(false),
+                openTable: () => { setReviewOpen(false); toast('Type the right amount in the table below.'); window.scrollTo({ top: 0, behavior: 'smooth' }); },
               }}
             />
           )}
-          {/* Step 1: Unified Price Configuration Table */}
-          {step === 0 && (
+          {/* Last step: Unified Price Configuration Table (charges) */}
+          {step === lastStep && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="max-w-6xl mx-auto">
             <Card className="p-0 overflow-hidden border-0 shadow-lg">
               {/* Unified Table — min-w-[560px] means this always overflows a
@@ -2141,7 +2118,7 @@ export default function AddPrice() {
 
           {/* Zone Rate Matrix — skipped entirely when AI already supplied zone rates.
               Shown on the same "Rates" step as Review below, not as its own step. */}
-          {!skipMatrixStep && step === 1 && (
+          {!skipMatrixStep && step === 0 && (
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
               {zoneLabels.length === 0 ? (
                 <Card className="text-center py-10">
@@ -2158,38 +2135,34 @@ export default function AddPrice() {
                 </Card>
               ) : (
                 <Card>
+                  <div className="mb-3 overflow-hidden rounded-lg border border-slate-200 dark:border-[#1d3f5c]">
+                    <ReversePickupToggle error={showReverseError} value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
+                  </div>
                   <ZoneRateMatrix
                     zoneLabels={zoneLabels}
                     zoneRates={zoneRates}
                     onRatesChange={setZoneRates}
                     onRemoveZone={handleRemoveZone}
-                    originZone={pickupZone}
+                    originZone={originZones.length === 1 ? originZones[0] : pickupZone}
                     title="Zone-to-Zone Rates"
+                    pincodeData={zonePincodeData}
                     onChangePickup={() => setPickupEditSignal(n => n + 1)}
                   />
-                  <ReversePickupToggle value={(priceRate as any).reversePickup} onChange={v => setPriceRate(p => ({ ...p, reversePickup: v } as PriceRate))} />
-                  <PickupCutoffField value={(priceRate as any).pickupCutoff} onChange={v => setPriceRate(p => ({ ...p, pickupCutoff: v } as PriceRate))} closedDays={(priceRate as any).closedDays} onClosedDays={v => setPriceRate(p => ({ ...p, closedDays: v } as PriceRate))} />
-                  <PickupReachCard
-                    addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
-                    zones={zoneLabels}
-                    pickupZones={((priceRate as any).originZones as string[] | undefined) ?? []}
-                    onPickupZonesChange={z => setPriceRate(p => ({ ...p, originZones: z.length ? z : undefined } as PriceRate))}
-                    pincodeCount={zonePincodeData.length}
-                    odaCount={zonePincodeData.filter(e => e.isOda).length}
-                    onEditZones={openZonePicker}
-                    editSignal={pickupEditSignal}
-                  />
+                  <p className="mt-1.5 text-right text-xs">
+                    <button type="button" onClick={openZonePicker} className="font-semibold text-slate-600 underline hover:text-slate-900 dark:text-[#8fb0cf]">Edit service zones</button>
+                  </p>
+                  <div className="mt-3 divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 dark:divide-[#1d3f5c] dark:border-[#1d3f5c]">
+                    <PickupReachCard
+                      addressPincode={addressPincode} value={{ ...pickup, pincode: effectivePickup }} onChange={handlePickupChange} zone={pickupZone}
+                      zones={zoneLabels}
+                      pickupZones={originZones}
+                      onPickupZonesChange={z => { setOriginZones(z); if (z.length === 1) moveRateRow(z[0]); }}
+                      editSignal={pickupEditSignal}
+                    />
+                    <PickupCutoffField openAt={(priceRate as any).pickupOpen} onOpenAt={v => setPriceRate(p => ({ ...p, pickupOpen: v } as PriceRate))} value={(priceRate as any).pickupCutoff} onChange={v => setPriceRate(p => ({ ...p, pickupCutoff: v } as PriceRate))} closedDays={(priceRate as any).closedDays} onClosedDays={v => setPriceRate(p => ({ ...p, closedDays: v } as PriceRate))} />
+                  </div>
                 </Card>
               )}
-            </motion.div>
-          )}
-
-          {/* Final step: Review (Zone Summary — shown after the matrix, per the requested order) — Save & Continue lives in the header */}
-          {step === lastStep && zonePincodeData.length > 0 && (
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-              <Card>
-                <ZoneSummaryPanel pincodeData={zonePincodeData} />
-              </Card>
             </motion.div>
           )}
 

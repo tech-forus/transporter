@@ -63,7 +63,7 @@ const NotificationsPage: React.FC = () => {
             </thead>
             <tbody>
               {rows.map((e, i) => (
-                <tr key={e.id} onClick={() => { if (!e.read) markRead([e.id]); navigate(`/dashboard?booking=${e.bookingId}`); }} className={`cursor-pointer ${e.read ? '' : 'font-semibold'} hover:bg-blue-50/60 dark:hover:bg-white/5 ${i % 2 ? 'bg-slate-50/60 dark:bg-white/[0.03]' : 'bg-white dark:bg-[#0d2438]'}`}>
+                <tr key={e.id} onClick={() => { if (!e.read) markRead([e.id]); navigate(e.type === 'kyc' ? '/overview' : `/dashboard?booking=${e.bookingId}`); }} className={`cursor-pointer ${e.read ? '' : 'font-semibold'} hover:bg-blue-50/60 dark:hover:bg-white/5 ${i % 2 ? 'bg-slate-50/60 dark:bg-white/[0.03]' : 'bg-white dark:bg-[#0d2438]'}`}>
                   <td className="border border-slate-200 dark:border-[#1d3f5c] px-3 py-2 whitespace-nowrap text-xs text-slate-500">{when(e.at)}</td>
                   <td className="border border-slate-200 dark:border-[#1d3f5c] px-3 py-2 whitespace-nowrap font-bold text-slate-900 dark:text-white">{e.bookingCode}</td>
                   <td className="border border-slate-200 dark:border-[#1d3f5c] px-3 py-2 text-slate-700 dark:text-[#c9dbec]"><span className="mr-2 inline-block align-middle text-blue-600">{ICON[e.type] || <FileText size={16} />}</span>{!e.read && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-blue-600 align-middle" aria-label="Unread" />}{e.text}</td>

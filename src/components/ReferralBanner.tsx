@@ -65,11 +65,8 @@ const ReferralBanner: React.FC = () => {
     saveChecked(next);
     return next;
   });
-  // An aggregator (?type=aggregator) enters no rates: each courier line brings its own.
-  const isAggregator = new URLSearchParams(window.location.search).get('type') === 'aggregator';
-  const sections = CHECKLIST[tab].filter((s) => !(isAggregator && s.id.endsWith('.rates')));
-  const required = sections.flatMap((s) => s.items).filter((i) => !i.optional);
-  const { done, total } = isAggregator ? { done: required.filter((i) => checked[i.id]).length, total: required.length } : progress(tab, checked);
+  const sections = CHECKLIST[tab];
+  const { done, total } = progress(tab, checked);
 
   return (
     <>
@@ -105,7 +102,7 @@ const ReferralBanner: React.FC = () => {
                       <Mail size={12} /> Personal invitation
                     </span>
                     <h2 id="referral-checklist-title" className="mt-1.5 text-xl font-black leading-tight sm:text-2xl [@media(max-height:820px)]:text-lg sm:[@media(max-height:820px)]:text-xl">
-                      <span className="text-amber-300">{inviter}</span> wants you as their {isAggregator ? 'aggregator' : 'transporter'}
+                      <span className="text-amber-300">{inviter}</span> wants you as their transporter
                     </h2>
                     <p className="mt-1 text-sm text-blue-100 [@media(max-height:800px)]:hidden">
                       They picked you personally and want to book their shipments with you. Finish sign-up and you're in their vendor list right away.

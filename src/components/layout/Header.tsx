@@ -110,7 +110,7 @@ const UserProfileDropdown: React.FC = () => {
                             </Link>
                             {user?.role !== 'employee' && !user?.isLine && (
                                 <Link to="/lines" onClick={() => setIsOpen(false)} className="w-full flex items-center gap-3 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 rounded-md">
-                                    <Truck size={16} /> Courier lines
+                                    <Truck size={16} /> Add Transporter
                                 </Link>
                             )}
                             <Link to="/invite" onClick={() => setIsOpen(false)} className="w-full flex items-center gap-3 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 rounded-md">
@@ -162,7 +162,7 @@ const MobileNav: React.FC<{ isOpen: boolean; closeMenu: () => void }> = ({ isOpe
                                {user?.role !== 'employee' && <MobileNavLink to="/mis-bills" icon={<FileSpreadsheet size={20}/>}>Bills</MobileNavLink>}
                                <MobileNavLink to="/profile" icon={<UserIcon size={20}/>}>My Profile</MobileNavLink>
                                <MobileNavLink to="/track" icon={<Search size={20}/>}>Track a shipment</MobileNavLink>
-                               {user?.role !== 'employee' && !user?.isLine && <MobileNavLink to="/lines" icon={<Truck size={20}/>}>Courier lines</MobileNavLink>}
+                               {user?.role !== 'employee' && !user?.isLine && <MobileNavLink to="/lines" icon={<Truck size={20}/>}>Add Transporter</MobileNavLink>}
                                <MobileNavLink to="/invite" icon={<Users size={20}/>}>Invite transporters</MobileNavLink>
                                <div className="pt-8 mt-auto">
                                 <button onClick={handleSignOut} className="w-full text-center px-6 py-3 bg-slate-100 text-slate-700 rounded-lg font-medium">

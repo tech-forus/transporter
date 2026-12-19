@@ -32,7 +32,7 @@ export default function SignInPage() {
   const [reset, setReset] = useState<null | 'ask' | 'confirm'>(null);
   const [newPassword, setNewPassword] = useState('');
 
-  const { login, loginWithGoogle, loginWithToken } = useAuth();
+  const { login, signupWithGoogle, loginWithToken } = useAuth();
   const navigate = useNavigate();
 
   useReportIframeHeight();
@@ -67,7 +67,9 @@ export default function SignInPage() {
     }
     setIsLoading(true);
     try {
-      const result = await loginWithGoogle(credentialResponse.credential);
+      // google-signup signs in existing transporters and creates new ones, so a
+      // first-time Google user is not dead-ended with "no account" (same as shipper).
+      const result = await signupWithGoogle(credentialResponse.credential);
       if (result.success) {
         toast.success('Login Successful!');
         navigate('/dashboard');

@@ -12,7 +12,7 @@
 // computation from watch() is transiently true for one render even on a
 // fully-successful GST lookup, mounting AddressAutosuggest and firing its
 // current-location side effects unexpectedly).
-import OrgTypeAndNetworks, { type OrgType } from './OrgTypeAndNetworks';
+import NetworkPicker from './OrgTypeAndNetworks';
 import React, { useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { motion } from 'framer-motion';
@@ -33,7 +33,6 @@ axios.defaults.withCredentials = true; // same established pattern as ProfilePag
 type FormValues = {
   accountType: 'business' | 'individual';
   // Asked on this step like on the e-mail sign-up: aggregator or transporter, and the networks / couriers.
-  orgType: OrgType;
   networks: string[];
   gstNo: string;
   companyName: string;
@@ -70,7 +69,7 @@ const digitsOnlyKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
 interface Props {
   email: string;
   firstNameHint: string;
-  onComplete: (accountType: 'business' | 'individual', orgType?: OrgType) => void;
+  onComplete: (accountType: 'business' | 'individual') => void;
 }
 
 // Unfinished form survives a refresh (e.g. after allowing location) for this tab only — sessionStorage, so
@@ -122,8 +121,6 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
     mode: 'onBlur',
     defaultValues: {
       accountType: 'business',
-      // An invite for an aggregator (?type=aggregator) arrives with "Aggregator" already chosen.
-      orgType: new URLSearchParams(window.location.search).get('type') === 'aggregator' ? 'aggregator' : 'transporter',
       networks: [],
       gstNo: '', companyName: '', address: '', state: '', pincode: '',
       officeStart: '09:00', officeEnd: '18:00',
@@ -339,7 +336,6 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
           return;
         }
         payload.whatsapp = data.whatsapp;
-        payload.orgType = data.orgType;
         payload.networks = data.networks || [];
         payload.gstNo = data.gstNo;
         payload.companyName = data.companyName;
@@ -368,7 +364,7 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
         writeDraft(email, null);
         loginWithToken(res.data.token);
         toast.success('Profile completed — welcome aboard!');
-        onComplete(data.accountType, data.orgType);
+        onComplete(data.accountType);
       } else {
         toast.error(res.data?.message || 'Could not save your details.');
       }
@@ -445,10 +441,8 @@ const CompleteTransporterProfileModal: React.FC<Props> = ({ email, firstNameHint
             <>
             {/* Individual (no GST) accounts are not onboarded: every signup is a GST-backed business. */}
             {!isIndividualValue && (
-              <OrgTypeAndNetworks
-                orgType={watch('orgType') || 'transporter'}
+              <NetworkPicker
                 networks={watch('networks') || []}
-                onOrgType={(t) => setValue('orgType', t)}
                 onNetworks={(n) => setValue('networks', n)}
               />
             )}
