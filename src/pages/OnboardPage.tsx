@@ -11,7 +11,7 @@ import { MAX_UPLOAD_FILES, MAX_FILE_SIZE } from '../lib/standaloneUtsfExtraction
 import { API_BASE_URL } from '../config/apiConfig';
 import TruckProgressAnimation from '../components/TruckProgressAnimation';
 import ChargesEditor, { missingRequiredCharges } from '../components/ChargesEditor';
-import RateCalculator from '../components/RateCalculator';
+import RateCalculator, { type CalcInputs } from '../components/RateCalculator';
 import TimeField from '../components/TimeField';
 import ReversePickupToggle from '../components/ReversePickupToggle';
 
@@ -54,6 +54,7 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState(false);
   const [sel, setSel] = useState(0); // partner shown on the review screen
+  const [calc, setCalc] = useState<CalcInputs | null>(null); // calculator inputs, shared by every courier tab
   const [phase, setPhase] = useState<'charges' | 'rates'>('rates'); // review = the same two steps as the manual wizard: zone rates first, charges last
   const [answered, setAnswered] = useState<string[]>([]); // `${carrier}|${charge}` the user filled in, 0 included
   const [showChargeErrors, setShowChargeErrors] = useState(false);
@@ -323,7 +324,7 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
                   {sameQuote(p.name).length > 1 && <p className="mb-2 rounded-lg bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 dark:bg-white/5 dark:text-violet-200">One quotation covers {sameQuote(p.name).join(', ')}. A charge you change here is changed for all {sameQuote(p.name).length}.</p>}
                   <ChargesEditor single rate={p.priceRate as any} showErrors={showChargeErrors} zeroOk={zeroOkFor(p.name)} onAnswered={(k) => setAnswered((a) => [...a, ...sameQuote(p.name).map((n) => `${n}|${k}`).filter((x) => !a.includes(x))])} onChange={(k, v) => editCharge(p.name, k, v)} />
                 </div>
-                <div className="lg:sticky lg:top-24"><RateCalculator key={p.name} priceRate={p.priceRate} zoneRates={p.zoneRates as any} service={p.service as any} lane={p.lane as any} zeroOk={zeroOkFor(p.name)} /></div>
+                <div className="lg:sticky lg:top-24"><RateCalculator key={p.name} priceRate={p.priceRate} zoneRates={p.zoneRates as any} service={p.service as any} lane={p.lane as any} zeroOk={zeroOkFor(p.name)} saved={calc} onSave={setCalc} /></div>
               </div>
             ) : (
               <div className="space-y-4">
