@@ -15,7 +15,11 @@ interface Props {
   service: Entry[];
   lane?: Lane | null;
   zeroOk?: ReadonlySet<string>; // required charges the user answered with 0
+  saved?: CalcInputs | null; // what the user typed last, kept by the parent across remounts (courier tab switch)
+  onSave?: (v: CalcInputs) => void;
 }
+type Fields = { origin: string; dest: string; kg: string; invoice: string; boxes: string; dims: string[] };
+export type CalcInputs = { draft: Fields; applied: Fields };
 
 const inr = (n: number) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const LABEL: Record<string, string> = { docketCharges: 'Docket charges', fuel: 'Fuel surcharge', gstPct: 'GST %' };
@@ -23,16 +27,17 @@ const clean = (v: string) => v.replace(/[^\d.]/g, '').replace(/^0+(?=\d)/, ''); 
 const muted = 'text-xs text-slate-600 dark:text-[#a9c4de]';
 const field = 'mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 text-right text-sm font-bold tabular-nums outline-none focus:border-[var(--a600,#7c3aed)] dark:border-[#1d3f5c]';
 
-export default function RateCalculator({ priceRate, zoneRates, service, lane, zeroOk }: Props) {
+export default function RateCalculator({ priceRate, zoneRates, service, lane, zeroOk, saved, onSave }: Props) {
   const byPin = useMemo(() => new Map(service.map((e) => [String(e.pincode), e])), [service]);
-  const [origin, setOrigin] = useState(String(lane?.from.pincode ?? ''));
-  const [dest, setDest] = useState(String(lane?.to.pincode ?? ''));
-  const [kg, setKg] = useState(String(lane?.kg ?? 100));
-  const [invoice, setInvoice] = useState(String(lane?.invoice ?? 50000));
-  const [boxes, setBoxes] = useState(String(lane?.boxes ?? 1));
-  const [dims, setDims] = useState((lane?.box ?? [50, 40, 40]).map(String));
+  const [origin, setOrigin] = useState(saved?.draft.origin ?? String(lane?.from.pincode ?? ''));
+  const [dest, setDest] = useState(saved?.draft.dest ?? String(lane?.to.pincode ?? ''));
+  const [kg, setKg] = useState(saved?.draft.kg ?? String(lane?.kg ?? 100));
+  const [invoice, setInvoice] = useState(saved?.draft.invoice ?? String(lane?.invoice ?? 50000));
+  const [boxes, setBoxes] = useState(saved?.draft.boxes ?? String(lane?.boxes ?? 1));
+  const [dims, setDims] = useState(saved?.draft.dims ?? (lane?.box ?? [50, 40, 40]).map(String));
   const draft = { origin, dest, kg, invoice, boxes, dims };
-  const [applied, setApplied] = useState(draft); // the price follows this, only updated by Check price
+  const [applied, setApplied] = useState(saved?.applied ?? draft); // the price follows this, only updated by Check price
+  useEffect(() => { onSave?.({ draft, applied }); }, [origin, dest, kg, invoice, boxes, dims, applied]); // eslint-disable-line react-hooks/exhaustive-deps -- hand inputs to the parent so they survive a courier tab switch
   const stale = JSON.stringify(draft) !== JSON.stringify(applied);
   const [open, setOpen] = useState(false);
   const pin = useModalIframePin(open); // keeps the pop-up on the visible screen inside the auto-height iframe
