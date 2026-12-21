@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import EmployeePasswordForm from '../components/EmployeePasswordForm';
+import DataRightsCard from '../components/DataRightsCard';
+import { HOST } from '../config/host';
 import { API_BASE_URL } from '../config/apiConfig';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
 
@@ -936,6 +938,8 @@ const ProfilePage: React.FC = () => {
           )}
         </SectionCard>
         </ProfileModal>}
+        {/* Google Play: the app must offer account deletion. The website's profile is unchanged. */}
+        {HOST === 'app' && <DataRightsCard />}
       </div>
 
       {contactOtp && createPortal(
