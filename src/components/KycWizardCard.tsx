@@ -9,6 +9,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Loader2, Upload, CheckCircle2, X, FileText, XCircle, Package, Truck } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
+import { HOST } from '../config/host';
 import LiveSelfieCapture from './LiveSelfieCapture';
 
 axios.defaults.withCredentials = true;
@@ -26,6 +27,11 @@ const VEHICLE_NUMBER_RE = /^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$|^[0-9]{2}BH[0-
 const MAX_VEHICLE_NUMBER_LEN = 11; // longest valid plain form, see transporterModel.js's minlength/maxlength comment
 const MIN_VEHICLE_NUMBER_JUDGE_LEN = 8; // don't show a red "invalid" state before they've typed enough to plausibly judge
 const MAX_VEHICLE_TYPE_LEN = 30;
+
+// App only (Fleet, 2026-12-21): the vehicle number and driver name are optional and typed freely. The auto-spaced box
+// moved the cursor to the end on every key and put deleted spaces back, so a typo could not be corrected on a phone.
+const IN_APP = HOST === 'app';
+const plainNumber = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Strips anything that isn't A-Z/0-9 and caps length — blocks spaces,
 // symbols, and lowercase from ever landing in the stored (plain, unspaced)
@@ -293,7 +299,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       toast.error(`Please upload the ${step.title.toLowerCase()}.`);
       return false;
     }
-    if (step.key === 'vehicleRc') {
+    if (step.key === 'vehicleRc' && !IN_APP) {
       const normalized = vehicleNumber.trim().toUpperCase().replace(/[\s-]/g, '');
       if (!normalized) {
         toast.error('Please enter the vehicle number.');
@@ -304,7 +310,7 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         return false;
       }
     }
-    if (step.key === 'driverDl' && !driverName.trim()) {
+    if (step.key === 'driverDl' && !IN_APP && !driverName.trim()) {
       toast.error("Please enter the driver's name.");
       return false;
     }
@@ -313,6 +319,23 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
 
   // An optional step with nothing entered: the button says Skip.
   const skipping = !!step.optional && (step.key === 'vehicleRc' ? !singleFiles.vehicleRc && !vehicleNumber.trim() : step.key === 'driverDl' ? !singleFiles.driverDl && !driverName.trim() : step.key !== 'loadType' && step.key !== 'businessPhotos' && !singleFiles[step.key]);
+
+  // App: an optional step can always be skipped, whatever was typed or picked on it.
+  const skipStep = () => {
+    const key = step.key as SingleFileKey;
+    setSingleFiles((prev) => ({ ...prev, [key]: null }));
+    if (key === 'vehicleRc') { setVehicleNumber(''); setVehicleType(''); }
+    if (key === 'driverDl') { setDriverName(''); setDriverPhone(''); }
+    if (stepIndex < steps.length - 1) setStepIndex((i) => i + 1);
+    else setSubmitAfterSkip(true); // submit once the cleared fields are in state
+  };
+  const [submitAfterSkip, setSubmitAfterSkip] = useState(false);
+  useEffect(() => {
+    if (!submitAfterSkip) return;
+    setSubmitAfterSkip(false);
+    void handleSubmit();
+  });
+  const numberLooksWrong = IN_APP && step.key === 'vehicleRc' && !!vehicleNumber.trim() && !VEHICLE_NUMBER_RE.test(plainNumber(vehicleNumber));
 
   const handleNext = () => {
     if (!canAdvance()) return;
@@ -343,7 +366,9 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
       if (singleFiles.driverDl) formData.append('driverDl', singleFiles.driverDl);
       // Vehicle / driver details travel only with the RC / DL they belong to.
       if (steps.some((s) => s.key === 'vehicleRc' && (!s.optional || singleFiles.vehicleRc))) {
-        formData.append('vehicleNumber', vehicleNumber.trim().toUpperCase().replace(/[\s-]/g, ''));
+        const number = IN_APP ? plainNumber(vehicleNumber) : vehicleNumber.trim().toUpperCase().replace(/[\s-]/g, '');
+        // App: a number that is not a real plate is left out (the hint says so); our team reads it from the RC.
+        if (!IN_APP || VEHICLE_NUMBER_RE.test(number)) formData.append('vehicleNumber', number);
         formData.append('vehicleType', vehicleType);
       }
       if (steps.some((s) => s.key === 'driverDl' && (!s.optional || singleFiles.driverDl))) {
@@ -436,17 +461,17 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         <div className="grid grid-cols-2 gap-3">
           <div className="relative">
             <input
-              value={formatVehicleNumberDisplay(vehicleNumber)}
-              onChange={(e) => setVehicleNumber(sanitizeVehicleNumberInput(e.target.value))}
-              placeholder="e.g., GJ 11 Z 7777"
+              value={IN_APP ? vehicleNumber : formatVehicleNumberDisplay(vehicleNumber)}
+              onChange={(e) => setVehicleNumber(IN_APP ? e.target.value.slice(0, 20) : sanitizeVehicleNumberInput(e.target.value))}
+              placeholder={IN_APP ? 'Number (optional)' : 'e.g., GJ 11 Z 7777'}
               inputMode="text"
               autoCapitalize="characters"
               className="w-full px-3 py-2.5 pr-9 border border-slate-300 rounded-lg bg-slate-50 text-slate-800 uppercase tracking-wide focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {vehicleNumber.length > 0 && (
-              VEHICLE_NUMBER_RE.test(vehicleNumber) ? (
+              VEHICLE_NUMBER_RE.test(IN_APP ? plainNumber(vehicleNumber) : vehicleNumber) ? (
                 <CheckCircle2 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-green-600" size={18} />
-              ) : vehicleNumber.length >= MIN_VEHICLE_NUMBER_JUDGE_LEN ? (
+              ) : !IN_APP && vehicleNumber.length >= MIN_VEHICLE_NUMBER_JUDGE_LEN ? (
                 <XCircle className="absolute right-2.5 top-1/2 -translate-y-1/2 text-red-500" size={18} />
               ) : null
             )}
@@ -461,12 +486,18 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         </div>
       )}
 
+      {numberLooksWrong && (
+        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          This doesn't look like a vehicle number (like MH12AB1234). Correct it, or carry on: it will be left out and our team reads it from your RC.
+        </p>
+      )}
+
       {(step.key === 'driverDl') && (
         <div className="grid grid-cols-2 gap-3">
           <input
             value={driverName}
             onChange={(e) => setDriverName(e.target.value)}
-            placeholder="Driver name"
+            placeholder={IN_APP ? 'Driver name (optional)' : 'Driver name'}
             className="px-3 py-2.5 border border-slate-300 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <input
@@ -592,6 +623,11 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
           ) : skipping ? 'Skip' : stepIndex < steps.length - 1 ? 'Next' : 'Submit'}
         </button>
       </div>
+      {IN_APP && step.optional && !skipping && (
+        <button type="button" onClick={skipStep} disabled={submitting} className="w-full py-2 text-sm font-semibold text-slate-500 disabled:opacity-50">
+          Skip this step
+        </button>
+      )}
     </div>
   );
 }

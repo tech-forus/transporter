@@ -11,6 +11,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Loader2, Truck, Contact, Eye, Pencil, Trash2, Plus, X, Star } from 'lucide-react';
 import { API_BASE_URL } from '../config/apiConfig';
+import { HOST } from '../config/host';
 import DocStatusBadge from '../components/DocStatusBadge';
 import {
   useMyDocuments, openMyFile, validateDocFile, formatDate,
@@ -53,7 +54,7 @@ const VehicleRow: React.FC<{ v: VehicleInfo; onChanged: () => void }> = ({ v, on
 
   const save = async () => {
     const numberChanged = number.trim().toUpperCase().replace(/[\s-]/g, '') !== v.vehicleNumber;
-    if (numberChanged && !rc) { toast.error('A new vehicle number needs its RC. Please upload the RC.'); return; }
+    if (numberChanged && !rc && !(HOST === 'app' && !v.vehicleNumber)) { toast.error('A new vehicle number needs its RC. Please upload the RC.'); return; }
     setBusy(true);
     try {
       const fd = new FormData();
@@ -80,7 +81,7 @@ const VehicleRow: React.FC<{ v: VehicleInfo; onChanged: () => void }> = ({ v, on
     <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-base font-extrabold tracking-wide text-slate-900">{v.vehicleNumber}</p>
+          <p className="text-base font-extrabold tracking-wide text-slate-900">{v.vehicleNumber || (HOST === 'app' ? 'Number not added' : '')}</p>
           <p className="text-xs text-slate-500">{v.vehicleType || 'Type not added'} · added {formatDate(v.addedAt)}</p>
         </div>
         <div className="flex items-center gap-2">
