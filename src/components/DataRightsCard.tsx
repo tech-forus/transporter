@@ -82,14 +82,15 @@ export default function DataRightsCard() {
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
-      <h3 className="text-base font-semibold text-slate-900">Your data</h3>
-      <p className="mt-1 text-sm text-slate-600">Download a copy of everything we hold about this account, or delete the account.</p>
+      <h3 className="text-base font-semibold text-slate-900">{IN_APP ? 'Delete account' : 'Your data'}</h3>
+      <p className="mt-1 text-sm text-slate-600">{IN_APP ? 'Closes this account and erases its data after 30 days.' : 'Download a copy of everything we hold about this account, or delete the account.'}</p>
 
       <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" onClick={exportData} disabled={exporting}
+        {/* An app WebView cannot save a blob download: the button would do nothing there. */}
+        {!IN_APP && <button type="button" onClick={exportData} disabled={exporting}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60">
           <Download size={16} /> {exporting ? 'Preparing…' : 'Download my data'}
-        </button>
+        </button>}
         {!open && (
           <button type="button" onClick={() => setOpen(true)}
             className="inline-flex items-center gap-2 rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
