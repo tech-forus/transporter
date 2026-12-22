@@ -68,7 +68,7 @@ const IframeNav: React.FC = () => {
 
   return (
     <>
-      <nav className="fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#0d2438] border-t border-slate-100 dark:border-[#1d3f5c] flex items-stretch shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+      <nav className={`fixed bottom-0 inset-x-0 ${moreOpen ? 'z-[60]' : 'z-40'} bg-white dark:bg-[#0d2438] border-t border-slate-100 dark:border-[#1d3f5c] flex items-stretch shadow-[0_-4px_16px_rgba(15,23,42,0.08)]`}>
         <NavLink to="/bookings" className={linkCls}>
           {({ isActive }) => (
             <>
@@ -89,11 +89,14 @@ const IframeNav: React.FC = () => {
             </>
           )}
         </NavLink>
-        <button onClick={() => setMoreOpen(true)} className="flex-1 flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold text-slate-400 dark:text-[#6f93b8]">
-          <span className="flex items-center justify-center w-9 h-7 rounded-full">
-            <MoreHorizontal size={20} />
+        {/* While the More sheet is open the bar stays above the dimmed page and its button reads Close (X): the same spot
+            opens and closes the sheet. */}
+        <button onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen}
+          className={`flex-1 flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold ${moreOpen ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400 dark:text-[#6f93b8]'}`}>
+          <span className={`flex items-center justify-center w-9 h-7 rounded-full transition-colors ${moreOpen ? 'bg-amber-50 dark:bg-amber-900/20' : ''}`}>
+            {moreOpen ? <X size={20} strokeWidth={2.5} /> : <MoreHorizontal size={20} />}
           </span>
-          More
+          {moreOpen ? 'Close' : 'More'}
         </button>
       </nav>
 
@@ -108,7 +111,7 @@ const IframeNav: React.FC = () => {
             <motion.div
               initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute bottom-0 inset-x-0 bg-white dark:bg-[#0d2438] rounded-t-2xl p-4 pb-6"
+              className="absolute bottom-0 inset-x-0 bg-white dark:bg-[#0d2438] rounded-t-2xl p-4 pb-[calc(1.5rem+64px)]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex justify-center mb-3">
@@ -116,9 +119,6 @@ const IframeNav: React.FC = () => {
               </div>
               <div className="flex items-center justify-between mb-2 px-1">
                 <h3 className="text-sm font-bold text-slate-800 dark:text-white">More</h3>
-                <button onClick={() => setMoreOpen(false)} className="p-1 text-slate-400 dark:text-[#6f93b8]" aria-label="Close">
-                  <X size={18} />
-                </button>
               </div>
               <button
                 onClick={() => goTo('/addprice')}
