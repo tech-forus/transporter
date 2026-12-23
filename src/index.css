@@ -217,3 +217,7 @@ html[data-host="app"][data-accent][data-accent][data-accent].dark :is(.text-purp
 /* Calmer basemap so the purple radius and dots carry the page, not the orange OSM roads */
 .fc-demand-map .leaflet-tile-pane { filter: saturate(.55) brightness(1.04) contrast(.96); }
 .dark .fc-demand-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
+
+/* FreightCompare Fleet app only (data-app, useEmbeddedTheme): no blue. Its dark mode is recoloured by postcss-fleet-dark.js. */
+html[data-app="fleet"] input { accent-color: #d97706; }
+html[data-app="fleet"] path[fill="#64748b"] { fill: #78716c; }

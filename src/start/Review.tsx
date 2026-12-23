@@ -64,7 +64,7 @@ const Review: React.FC<{ review: JobReview; onLive: () => void; onRestart: () =>
       {review.partners.length > 1 && (
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4" role="tablist">
           {review.partners.map((x, i) => <button key={x.name} type="button" role="tab" aria-selected={i === sel} onClick={() => setSel(i)}
-            className={`min-h-[40px] shrink-0 rounded-full border px-4 text-sm font-semibold ${i === sel ? 'border-amber-400 bg-amber-400 text-slate-900' : 'border-slate-300 text-slate-700 dark:border-[#2a5273] dark:text-slate-200'}`}>{x.name}</button>)}
+            className={`min-h-[40px] shrink-0 rounded-full border px-4 text-sm font-semibold ${i === sel ? 'border-amber-400 bg-amber-400 text-slate-900 dark:text-stone-900' : 'border-slate-300 text-slate-700 dark:border-[#2a5273] dark:text-slate-200'}`}>{x.name}</button>)}
         </div>
       )}
       <section className={`${card} !p-0`}>

@@ -12,8 +12,8 @@ export const Truck: React.FC<{ className?: string }> = ({ className }) => (
     <rect x="1" y="4" width="35" height="21" rx="3" fill="#fbbf24" />
     <path d="M38 11h10c2 0 3 .8 4 2.300l5 7.200c.600 1 1 2 1 3V25H38z" fill="#fbbf24" />
     <path d="M42 14h6l4 6H42z" fill="#fff" opacity=".85" />
-    <circle cx="12" cy="28" r="5" fill="#0f172a" /><circle cx="12" cy="28" r="2" fill="#cbd5e1" />
-    <circle cx="47" cy="28" r="5" fill="#0f172a" /><circle cx="47" cy="28" r="2" fill="#cbd5e1" />
+    <circle cx="12" cy="28" r="5" fill="#292524" /><circle cx="12" cy="28" r="2" fill="#d6d3d1" />
+    <circle cx="47" cy="28" r="5" fill="#292524" /><circle cx="47" cy="28" r="2" fill="#d6d3d1" />
   </svg>
 );
 

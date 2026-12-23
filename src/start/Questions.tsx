@@ -4,7 +4,7 @@ import { IS_VIEWPORT_FRAME } from '../config/host';
 import type { Answer, JobQuestion } from './job';
 
 export const card = 'rounded-2xl border border-slate-200 bg-white p-4 dark:border-[#1d3f5c] dark:bg-[#0f2437]';
-export const primary = 'w-full min-h-[48px] rounded-xl bg-amber-400 px-4 text-[15px] font-bold text-slate-900 disabled:opacity-50';
+export const primary = 'w-full min-h-[48px] rounded-xl bg-amber-400 px-4 text-[15px] font-bold text-slate-900 dark:text-stone-900 disabled:opacity-50';
 export const field = 'min-h-[44px] w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-[15px] text-slate-900 outline-none focus:border-amber-500 dark:border-[#2a5273] dark:bg-[#0b1b2b] dark:text-white';
 // The one button that matters stays on screen. Older app versions grow this frame to the page's height: there it simply comes last.
 export const bottomBar = `border-slate-200 bg-white p-3 dark:border-[#1d3f5c] dark:bg-[#0b1b2b] ${IS_VIEWPORT_FRAME ? 'fixed inset-x-0 bottom-0 z-20 border-t' : 'rounded-2xl border'}`;
@@ -19,7 +19,7 @@ export const startAnswers = (qs: JobQuestion[]): Record<string, Answer> => Objec
 const Choice: React.FC<{ q: JobQuestion; value?: Answer; onChange: (a: Answer) => void }> = ({ q, value, onChange }) => {
   const [writing, setWriting] = useState(typeof value === 'string' || !q.options.length);
   const short = q.options.every((o) => String(o).length <= 16);
-  const chip = (on: boolean) => `min-h-[44px] rounded-xl border px-3.5 py-2 text-left text-sm font-semibold ${on ? 'border-amber-400 bg-amber-400 text-slate-900' : 'border-slate-300 text-slate-800 dark:border-[#2a5273] dark:text-slate-100'}`;
+  const chip = (on: boolean) => `min-h-[44px] rounded-xl border px-3.5 py-2 text-left text-sm font-semibold ${on ? 'border-amber-400 bg-amber-400 text-slate-900 dark:text-stone-900' : 'border-slate-300 text-slate-800 dark:border-[#2a5273] dark:text-slate-100'}`;
   return (
     <div className="mt-3 space-y-2">
       {q.options.length > 0 && (

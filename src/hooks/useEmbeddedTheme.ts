@@ -36,6 +36,8 @@ export function useEmbeddedTheme() {
     const handler = (event: MessageEvent) => {
       if (event.data?.type === 'fc_viewport' && typeof event.data.height === 'number') setHostViewport(event.data.height);
       if (event.data?.type === 'fc_theme' && typeof event.data.theme === 'string') {
+        // Fleet's dark mode is warm, not navy (postcss-fleet-dark.js).
+        if (!IS_WEB && event.data.app === 'fleet') document.documentElement.setAttribute('data-app', 'fleet');
         applyTheme(event.data.theme);
         applyAccent(event.data.accent);
       }
