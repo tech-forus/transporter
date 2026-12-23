@@ -21,6 +21,10 @@ import LinesPage from './pages/LinesPage';
 import AggregatorDashboardPage from './pages/AggregatorDashboardPage';
 import AddPrice from './pages/AddPrice';
 import OnboardPage from './pages/OnboardPage';
+import StartPage from './pages/StartPage';
+import { JobProvider } from './start/job';
+import { TruckBar } from './start/TruckBar';
+import { AppBack } from './start/AppBack';
 import VerifyOtpPage from './pages/VerifyOtpPage';
 import TransporterKycPage from './pages/TransporterKycPage';
 import FleetPage from './pages/FleetPage';
@@ -124,7 +128,7 @@ const RouteErrorBoundary: React.FC<React.PropsWithChildren> = ({ children }) => 
 // own routes (invite codes kept). Short invite links (/r /t /m) land on /transporter-signup and follow it. The privacy and delete-account
 // pages are NOT handled here and stay where they are. Embedded (website/app) never redirects.
 const WEBSITE_ORIGIN = 'https://freightcompare.ai';
-const APP_PAGE = /^\/(dashboard|go-public|setup\/lanes|profile|invite|bidding|bookings|lines|notifications|track|mis-bills|transporter-kyc|addprice|onboard)(\/|$)/;
+const APP_PAGE = /^\/(dashboard|go-public|setup\/lanes|profile|invite|bidding|bookings|lines|notifications|track|mis-bills|transporter-kyc|addprice|onboard|start)(\/|$)/;
 
 const HostNavigationListener: React.FC = () => {
   const navigate = useNavigate();
@@ -205,11 +209,14 @@ function App() {
             </motion.div>
           )}
         </Toaster>
+        <JobProvider>
         <HostNavigationListener />
         <TransporterProfileGate />
         <ReferralAttachGate />
         <EmployeeFirstLoginGate />
         <ManagingBanner />
+        <AppBack />
+        <TruckBar />
         <RouteErrorBoundary>
         <Routes>
           <Route path='/' element={<MainLayout><LandingPage /></MainLayout>} />
@@ -241,11 +248,14 @@ function App() {
           <Route path="/track" element={<PrivateRoute><MainLayout><TrackPage /></MainLayout></PrivateRoute>} />
           <Route path="/mis-bills" element={<PrivateRoute><MainLayout><KycGate><MisDisputesPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/transporter-kyc" element={<PrivateRoute><MainLayout><TransporterKycPage /></MainLayout></PrivateRoute>} />
+          {/* App only: files first, the other steps while they are read (src/start/). The website keeps /addprice. */}
+          <Route path="/start" element={HOST === 'app' ? <PrivateRoute><StartPage /></PrivateRoute> : <Navigate to="/addprice" replace />} />
           <Route path="/addprice" element={<MainLayout><AddPrice /></MainLayout>} />
           <Route path="/onboard" element={<PrivateRoute><MainLayout><OnboardPage /></MainLayout></PrivateRoute>} />
           <Route path="/transporter-verify-otp" element={<MainLayout><VerifyOtpPage /></MainLayout>} />
         </Routes>
         </RouteErrorBoundary>
+        </JobProvider>
       </Router>
     </AuthProvider>
     </GoogleOAuthProvider>

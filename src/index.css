@@ -181,6 +181,20 @@ html[data-accent] :is(.focus\:border-amber-400:focus, .focus\:border-amber-500:f
 html[data-accent] :is(.bg-amber-500, .bg-orange-500) { background-color: var(--a500, #3b82f6); }
 html[data-accent] .border-amber-500 { border-color: var(--a500, #3b82f6); }
 
+/* App only (data-host="app", set by useEmbeddedTheme): solid buttons are real yellow with dark text, like the Fleet icon. White text on
+   the accent's darker amber read as orange. */
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-600, .bg-violet-600, .bg-amber-500, .bg-amber-600, .bg-\[var\(--a600\,\#7c3aed\)\]) { background-color: #fbbf24; color: #0f172a; }
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-600, .bg-violet-600, .bg-amber-500, .bg-amber-600, .bg-\[var\(--a600\,\#7c3aed\)\]) .text-white { color: #0f172a; }
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.hover\:bg-blue-600:hover, .hover\:bg-blue-700:hover, .hover\:bg-amber-600:hover, .hover\:bg-amber-700:hover) { background-color: #f59e0b; }
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.bg-purple-600, .bg-orange-500, .bg-orange-600) { background-color: #fbbf24; color: #0f172a; }
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.bg-purple-600, .bg-orange-500, .bg-orange-600) :is(.text-white, svg) { color: #0f172a; }
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.hover\:bg-purple-700:hover, .hover\:bg-orange-600:hover, .hover\:bg-orange-700:hover) { background-color: #f59e0b; }
+html[data-host="app"][data-accent][data-accent][data-accent]:not(.dark) :is(.bg-purple-50, .bg-purple-100, .hover\:bg-purple-50:hover) { background-color: var(--a50); }
+html[data-host="app"][data-accent][data-accent][data-accent] :is(.border-purple-500, .border-purple-600, .ring-purple-500, .ring-purple-600) { border-color: #fbbf24; --tw-ring-color: #fbbf24; }
+html[data-host="app"][data-accent][data-accent][data-accent]:not(.dark) :is(.border-purple-200, .border-purple-300, .hover\:border-purple-300:hover) { border-color: var(--a200); }
+html[data-host="app"][data-accent][data-accent][data-accent]:not(.dark) :is(.text-purple-500, .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900, .hover\:text-purple-700:hover, .text-orange-600, .text-orange-700) { color: var(--a700); }
+html[data-host="app"][data-accent][data-accent][data-accent].dark :is(.text-purple-300, .dark\:text-purple-200, .dark\:text-purple-300, .dark\:text-purple-400, .text-orange-400, .dark\:text-orange-400) { color: var(--a-dark-text); }
+
 /* Dashboard demand map: pulsing origin pin, city label, dark-mode tiles */
 .fc-pulse { position: relative; display: block; width: 18px; height: 18px; }
 .fc-pulse i { position: absolute; inset: 0; border-radius: 9999px; background: var(--a600, #7c3aed); animation: fc-pulse 2s ease-out infinite; }

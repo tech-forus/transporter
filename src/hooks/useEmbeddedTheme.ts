@@ -16,6 +16,8 @@ import { setHostViewport } from "../lib/hostViewport";
 // event — we ask), then listen for `fc_theme` messages for live toggles.
 export function useEmbeddedTheme() {
   useEffect(() => {
+    // The transporter side of the app is yellow end to end. The website keeps its accent picker (below).
+    if (!IS_WEB) { document.documentElement.setAttribute('data-accent', 'yellow'); document.documentElement.setAttribute('data-host', 'app'); }
     if (window.parent === window) return; // standalone (not embedded) — nothing to sync to
 
     const applyTheme = (theme: string) => {

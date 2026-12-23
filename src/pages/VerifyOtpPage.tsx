@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { ArrowLeft, Loader2, Mail } from 'lucide-react';
 import http from '../lib/http';
 import { useAuth } from '../hooks/useAuth';
+import { HOST } from '../config/host';
 import { useReportIframeHeight } from '../hooks/useReportIframeHeight';
 
 // Only the Email OTP field is shown — no separate Phone OTP tab/column.
@@ -108,7 +109,7 @@ export default function VerifyOtpPage() {
         sessionStorage.removeItem('transporter_signup_phone');
         toast.success(data.message || 'Verified! Welcome aboard.');
         // Invited (referral) signups get the "go public" offer first; everyone else goes straight to the dashboard.
-        navigate(ratesNext ? '/addprice' : data.transporter?.origin === 'shipper_referral' ? '/go-public' : '/dashboard', { replace: true });
+        navigate(ratesNext ? (HOST === 'app' ? '/start' : '/addprice') : data.transporter?.origin === 'shipper_referral' ? '/go-public' : '/dashboard', { replace: true });
       } else {
         toast.error(data.message || 'Verification failed.');
       }

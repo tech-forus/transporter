@@ -1,3 +1,4 @@
+import { HOST } from '../config/host';
 import { useInviterName, withShipper } from '../hooks/useInviterName';
 import React, { useState, useEffect, useRef, ChangeEvent, FormEvent } from "react";
 import axios from "axios";
@@ -1366,9 +1367,9 @@ export default function AddPrice() {
   // the other half of this — it asks us first, before touching its own
   // history or showing that dialog.
   useEffect(() => {
-    const canGoBackHere = showZonePicker || showZoneUploadPanel || step > 0 || (isReturningTransporter && (showUploadStep || step === 0));
+    const canGoBackHere = showZonePicker || showZoneUploadPanel || step > 0 || (HOST === 'app' && !!backFrom) || (isReturningTransporter && (showUploadStep || step === 0));
     window.parent?.postMessage({ type: 'transporter_iframe_nav_state', canGoBack: canGoBackHere }, '*');
-  }, [showZonePicker, showZoneUploadPanel, step, isReturningTransporter, showUploadStep]);
+  }, [showZonePicker, showZoneUploadPanel, step, isReturningTransporter, showUploadStep, backFrom]);
   // Leaving this page (e.g. Save → dashboard) must clear the flag, or the app's
   // back button keeps sending consume_back to a page that is no longer listening.
   useEffect(() => () => {
