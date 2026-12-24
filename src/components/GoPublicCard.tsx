@@ -70,6 +70,11 @@ export async function requestGoPublic(linkId?: string, whenVerified?: boolean): 
   return r.data.data.visibility as string;
 }
 
+// An aggregator (My transporters) makes only the chosen courier lines public.
+export async function requestGoPublicLines(lineIds: string[]): Promise<void> {
+  await axios.post(`${API_BASE_URL}/api/transporter/public/request`, { lineIds });
+}
+
 // Undo "Go public" while it is still waiting for approval.
 export async function cancelGoPublicRequest(): Promise<void> {
   await axios.post(`${API_BASE_URL}/api/transporter/public/cancel`);
@@ -89,7 +94,7 @@ function pendingKycNote(kyc: PublicStatus['kycStatus']): { text: string; link?: 
 const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boolean; strip?: boolean }> = ({ banner, sidebar, wide: wideProp, strip }) => {
   const wide = wideProp || strip;
   const { status, refresh } = usePublicStatus();
-  const { needsSetup, setupPath } = useRateSetup();
+  const { needsSetup, setupPath, isAggregator } = useRateSetup();
   const [busy, setBusy] = useState(false);
   const inviter = useInviterName();
   const navigate = useNavigate();
@@ -218,6 +223,12 @@ const GoPublicCard: React.FC<{ banner?: boolean; sidebar?: boolean; wide?: boole
         <div className="flex flex-none items-center gap-4">
           {needsSetup ? (
             <Link to={setupPath} className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700">Set up rates</Link>
+          ) : isAggregator ? (
+            // One place for both: My transporters picks which transporters go public and opens each one's rates review.
+            <>
+              <Link to="/lines" className="text-sm font-medium text-slate-600 hover:text-blue-700 dark:text-[#8fb0cf]">Review rates</Link>
+              <Link to="/lines" className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700">Go public</Link>
+            </>
           ) : (
             <>
               <Link to="/profile/rates/edit" className="text-sm font-medium text-slate-600 hover:text-blue-700 dark:text-[#8fb0cf]">Review rates</Link>

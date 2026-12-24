@@ -496,6 +496,10 @@ export function gstPercentOf(pr) {
   return n(pr.gst) || (typeof pr.gstPct === 'object' && pr.gstPct !== null ? n(pr.gstPct.variable) : n(pr.gstPct));
 }
 
+/** The longest side of any box, in cm; `single` is the one-box form ({ length, width, height }). */
+export const longestSideCm = (boxes, single = {}) => Math.max(0, ...(Array.isArray(boxes) && boxes.length ? boxes : [single])
+  .flatMap((b) => [n(b?.length), n(b?.width), n(b?.height)]));
+
 /**
  * A carrier's own extra charges (priceRate.surcharges[]), e.g. Skyline "mall delivery min 1200 or 2/kg".
  *
@@ -505,14 +509,16 @@ export function gstPercentOf(pr) {
  * carrier changes:
  *   optional: true  + key  -> billed only when the shipper ticked that key (optKeys); otherwise reported in `available`
  *   taxable:  true         -> the carrier's GST % is added on top (legacy entries are added after GST, untaxed)
+ *   minSideCm: n           -> billed only when a box has a side longer than n cm (odd size); not billed when sizes are unknown
  *
  * @returns {{ total: number, lines: {key,name,amount}[], available: {key,name,amount}[] }}
  */
-export function computeSurchargeLines(surcharges, { baseFreight = 0, chargeableWeight = 0, standardSubtotal = 0, numBoxes = 1, optKeys = new Set(), gstPercent = 0 } = {}) {
+export function computeSurchargeLines(surcharges, { baseFreight = 0, chargeableWeight = 0, standardSubtotal = 0, numBoxes = 1, optKeys = new Set(), gstPercent = 0, longestSideCm = 0 } = {}) {
   const out = { total: 0, lines: [], available: [] };
   if (!Array.isArray(surcharges) || !surcharges.length) return out;
   const list = surcharges.filter((s) => s && s.enabled !== false).sort((a, b) => (a.order || 99) - (b.order || 99));
   for (const s of list) {
+    if (n(s.minSideCm) > 0 && !(longestSideCm > n(s.minSideCm))) continue;
     const v = n(s.value);
     const v2 = n(s.value2);
     let amount;

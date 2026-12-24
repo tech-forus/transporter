@@ -26,6 +26,7 @@ export interface Quote {
   freight: number; docket: number; fov: number; oda: number; fuel: number; other: number; gst: number; total: number;
 }
 export interface Partner {
+  lineId?: string; // set when reviewing saved rates: the courier line already exists
   name: string; courier: string; contract?: string; values: (string | number)[][]; assumed: { id: string; text: string }[];
   priceRate: Record<string, unknown>; zoneRates: Record<string, unknown>; service: unknown[];
   oda: Record<string, number>; noPickup: number; noDelivery: number; quote: Quote | null; lane?: Record<string, unknown>; derived?: { zone: string; label: string; how: string }[];
@@ -40,7 +41,8 @@ const muted = 'text-xs text-slate-600 dark:text-[#a9c4de]';
 const DRAFT = 'fc_onboard_draft';
 const errText = (e: any, fallback: string) => e?.response?.data?.message || fallback;
 
-export default function OnboardPage({ embedded = false, title, onManual, onDone, onStage, jumpTo }: { embedded?: boolean; title?: React.ReactNode; onManual?: () => void; onDone?: () => void; onStage?: (s: 'charges' | 'rates' | null) => void; jumpTo?: { stage: 'charges' | 'rates'; n: number } | null } = {}) {
+// `initial`: review saved rates. The same two steps (zone rates, charges) open already filled, with no upload or questions.
+export default function OnboardPage({ embedded = false, title, onManual, onDone, onStage, jumpTo, initial }: { embedded?: boolean; title?: React.ReactNode; onManual?: () => void; onDone?: () => void; onStage?: (s: 'charges' | 'rates' | null) => void; jumpTo?: { stage: 'charges' | 'rates'; n: number } | null; initial?: Result } = {}) {
   const navigate = useNavigate();
   const card = embedded ? '' : CARD; // inside the sign-up card the outer box is the only box
   const [files, setFiles] = useState<File[]>([]);
@@ -48,7 +50,7 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
   const [answers, setAnswers] = useState<Answers>({});
   const [history, setHistory] = useState<string[]>([]); // ids answered, for Back
   const [question, setQuestion] = useState<Question | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<Result | null>(initial ?? null);
   const [typed, setTyped] = useState('');
   const [picked, setPicked] = useState<number | string | null>(null); // the answer being checked, shown as selected
   const [busy, setBusy] = useState('');
@@ -56,7 +58,8 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
   const [sel, setSel] = useState(0); // partner shown on the review screen
   const [calc, setCalc] = useState<CalcInputs | null>(null); // calculator inputs, shared by every courier tab
   const [phase, setPhase] = useState<'charges' | 'rates'>('rates'); // review = the same two steps as the manual wizard: zone rates first, charges last
-  const [answered, setAnswered] = useState<string[]>([]); // `${carrier}|${charge}` the user filled in, 0 included
+  // `${carrier}|${charge}` the user filled in, 0 included. Saved rates count as answered.
+  const [answered, setAnswered] = useState<string[]>(() => (initial?.partners ?? []).flatMap((p) => Object.keys(p.priceRate).map((k) => `${p.name}|${k}`)));
   const [showChargeErrors, setShowChargeErrors] = useState(false);
   const zeroOkFor = (name: string) => new Set(answered.filter((a) => a.startsWith(`${name}|`)).map((a) => a.slice(name.length + 1)));
   const [showReverse, setShowReverse] = useState(false); // after a Save attempt with reverse pickup unanswered
@@ -99,6 +102,8 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
       ((window as any).__onboardTiming ||= []).push(row);
       console.info('[onboard timing]', row);
       setSession(data.session); setAnswers(kept); setQuestion(data.question || null); setResult(data.result || null); setTyped('');
+      // The generator only returns a result once docket and fuel were read from the quotation or asked, so their 0 is an answer.
+      setAnswered((a) => [...a, ...(data.result?.partners ?? []).flatMap((p: Partner) => [`${p.name}|docketCharges`, `${p.name}|fuel`]).filter((x: string) => !a.includes(x))]);
     } catch (e: any) {
       if (sid && !upload && resuming.current) { sessionStorage.removeItem(DRAFT); setSession(''); setAnswers({}); setHistory([]); }
       else toast.error(errText(e, 'Could not read these files.'));
@@ -108,6 +113,7 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
   // A refresh, a re-mount or a dev hot-reload must not throw away answers: keep the session + answers and pick up where they stopped.
   const resuming = useRef(false);
   useEffect(() => {
+    if (initial) return;
     try {
       const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null');
       if (d?.session) { resuming.current = true; setSession(d.session); setAnswers(d.answers || {}); setHistory(d.history || []); step(d.answers || {}, undefined, d.session); }
@@ -136,7 +142,7 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
 
   const save = async () => {
     if (!result) return;
-    if (!session) { toast('Preview only: nothing is saved.'); return; }
+    if (!session && !initial) { toast('Preview only: nothing is saved.'); return; }
     const open = result.partners.findIndex((p) => (p.priceRate as Record<string, unknown>).reversePickup === undefined);
     if (open >= 0) { setSel(open); setPhase('rates'); setShowReverse(true); toast.error(`Choose Yes or No for reverse pickup (${result.partners[open].name}).`); return; }
     const need = result.partners.findIndex((p) => missingRequiredCharges(p.priceRate as any, zeroOkFor(p.name)).length > 0);
@@ -145,10 +151,12 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
     try {
       for (const p of result.partners) {
         setBusy(`Saving ${p.name}…`);
-        const rates = { priceRate: p.priceRate, zoneRates: p.zoneRates, service: p.service, confirmed: true };
+        // A review changes rates only: the saved pincode list is left as it is (not sent back).
+        const rates = { priceRate: p.priceRate, zoneRates: p.zoneRates, service: initial ? undefined : p.service, confirmed: true };
         if (!p.courier) { await axios.put(`${base}/price/me`, rates); continue; }
         let id: string;
-        try {
+        if (p.lineId) id = p.lineId;
+        else try {
           id = (await axios.post(`${base}/lines`, { courier: p.courier })).data.line._id;
         } catch (e: any) {
           if (e?.response?.status !== 409) throw e;
@@ -170,6 +178,7 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
   const addFiles = (list: FileList | null) => {
     const next = [...files];
     for (const f of list ? [...list] : []) {
+      if (f.name.startsWith('~$')) continue; // Excel's hidden lock file: unreadable while open, and it failed the whole upload
       if (!/\.(pdf|csv|xlsx|xlsm)$/i.test(f.name)) { toast.error(`${f.name}: only PDF, Excel or CSV files.`); continue; }
       if (f.size > MAX_FILE_SIZE) { toast.error(`${f.name} is bigger than ${MAX_FILE_SIZE / 1024 / 1024} MB.`); continue; }
       if (next.some((x) => x.name === f.name && x.size === f.size)) continue;
@@ -279,7 +288,8 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
         </div>
       )}
 
-      {!busy && !saved && result && (
+      {/* Stays on screen behind the saving pop-up, so the user sees the step they were on, not a blank page. */}
+      {result && (!saved || busy) && (
         <>
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -336,7 +346,9 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
           })()}
           <div className="sticky bottom-0 -mx-1 space-y-1 bg-white/95 px-1 pb-1 pt-2 backdrop-blur dark:bg-[#0b1b2b]/95">
             {phase === 'charges' && <button type="button" className={`${muted} w-full underline`} onClick={() => { setPhase('rates'); window.scrollTo({ top: 0 }); }}>Back to zone rates</button>}
-            <button type="button" className={`${muted} w-full underline`} onClick={restart}>Something is wrong, start again</button>
+            {initial
+              ? <button type="button" className={`${muted} w-full underline`} onClick={() => (onDone ? onDone() : navigate(-1))}>Close without saving</button>
+              : <button type="button" className={`${muted} w-full underline`} onClick={restart}>Something is wrong, start again</button>}
           </div>
         </>
       )}

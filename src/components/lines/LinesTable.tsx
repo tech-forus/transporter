@@ -8,7 +8,7 @@ import { Lock } from 'lucide-react';
 import { API_BASE_URL } from '../../config/apiConfig';
 import { useAuth } from '../../hooks/useAuth';
 import { hasRatesDraft } from '../../utils/ratesDraft';
-import { usePublicStatus, requestGoPublic, cancelGoPublicRequest, showKycReviewWait, KYC_REVIEW_MSG } from '../GoPublicCard';
+import { usePublicStatus, requestGoPublicLines, cancelGoPublicRequest, showKycReviewWait, KYC_REVIEW_MSG } from '../GoPublicCard';
 import LineCard, { type Line } from './LineCard';
 import { PincodesCell, TrackingCell, PRIMARY, QUIET } from './LineCells';
 
@@ -57,21 +57,26 @@ export default function LinesTable({ lines, openByLine, onChanged, invitedBy }: 
     try {
       const r = await axios.post(`${API_BASE_URL}/api/transporter/lines/${l._id}/manage-token`);
       loginWithToken(r.data.token);
-      navigate('/profile/rates');
+      navigate('/profile/rates/edit');
     } catch (e: any) { toast.error(e?.response?.data?.message || "Could not open this courier's rates."); setBusy(null); }
   };
+  // The transporters ticked in the Go public panel (all private, ready ones by default).
+  const [picked, setPicked] = useState<string[]>([]);
   const goPublic = async (withdraw = false) => {
     setPubBusy(true);
     try {
       if (withdraw) { await cancelGoPublicRequest(); toast.success('Request withdrawn'); }
-      else { await requestGoPublic(); toast.success("You're live! Shippers can now find your transporters."); }
+      else { await requestGoPublicLines(picked); toast.success(`${picked.length === 1 ? 'Transporter is' : `${picked.length} transporters are`} live. Shippers can now find ${picked.length === 1 ? 'it' : 'them'}.`); onChanged(); }
       await refreshPub();
     } catch (e: any) { toast.error(e?.response?.data?.message || 'Could not go live. Try again.'); await refreshPub(); }
     finally { setPubBusy(false); }
   };
   if (lines.length === 0) return null;
 
-  const anyPrivate = lines.some((l) => l.listing === 'invited' && missingFor(l).length === 0);
+  const ready = lines.filter((l) => l.listing === 'invited' && missingFor(l).length === 0);
+  const anyPrivate = ready.length > 0;
+  const openPublic = () => { setPicked(ready.map((l) => l._id)); setConfirmPublic(true); };
+  const reviewLink = (ids: string[]) => `/lines/review?lines=${ids.join(',')}`;
   const v = pub?.visibility;
   const who = invitedBy || 'the shipper who invited you';
   const underReview = pub?.kycStatus === 'submitted';
@@ -89,20 +94,26 @@ export default function LinesTable({ lines, openByLine, onChanged, invitedBy }: 
                   <b>Only {who} sees these transporters.</b>{kycLocked && <> Finish KYC to go live.</>}{underReview && <> {KYC_REVIEW_MSG}</>} After going public, other shippers see one when it is cheaper than their own vendors (or always, if they have none).
                   {v === 'rejected' && pub?.rejectionReason && <span className="block text-red-700">Last request not approved: {pub.rejectionReason}</span>}
                 </span>
-                <button type="button" disabled={pubBusy || confirmPublic || kycLocked} title={kycLocked ? 'Finish KYC to go live' : undefined} onClick={() => (underReview ? showKycReviewWait() : setConfirmPublic(true))} className={PRIMARY}>{'Go public'}</button></>}
-          {/* Every shipper will see the current rates, so offer a last look at them before the request goes out. */}
+                <button type="button" disabled={pubBusy || confirmPublic || kycLocked} title={kycLocked ? 'Finish KYC to go live' : undefined} onClick={() => (underReview ? showKycReviewWait() : openPublic())} className={PRIMARY}>{'Go public'}</button></>}
+          {/* Choose which transporters go public. Every shipper will see their current rates, so each can be reviewed first. */}
           {confirmPublic && v !== 'pending_public' && (
-            <div role="alertdialog" aria-label="Review rates before going public" className="basis-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1b2b] p-3">
-              <p className="font-bold text-slate-900 dark:text-white">Your main rates will be public. Review them first?</p>
-              <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-                {lines.filter((l) => missingFor(l).length === 0).map((l) => (
-                  <li key={l._id}>
-                    <button type="button" disabled={busy === l._id} onClick={() => manageRates(l)} className="font-bold text-blue-700 hover:underline disabled:opacity-60">Review {l.courier || l.companyName} rates</button>
+            <div role="alertdialog" aria-label="Choose transporters to make public" className="basis-full rounded-lg border border-slate-200 dark:border-[#1d3f5c] bg-slate-50 dark:bg-[#0b1b2b] p-3">
+              <p className="font-bold text-slate-900 dark:text-white">Which transporters should go public?</p>
+              <ul className="mt-1.5 space-y-1.5">
+                {ready.map((l) => (
+                  <li key={l._id} className="flex items-center gap-3">
+                    <label className="flex flex-1 cursor-pointer items-center gap-2 font-semibold">
+                      <input type="checkbox" checked={picked.includes(l._id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, l._id] : p.filter((x) => x !== l._id)))} />
+                      {l.courier || l.companyName}
+                    </label>
+                    <Link to={reviewLink([l._id])} className="font-bold text-blue-700 hover:underline">Review rates</Link>
                   </li>
                 ))}
               </ul>
-              <div className="mt-2 flex gap-2">
-                <button type="button" disabled={pubBusy} onClick={async () => { await goPublic(); setConfirmPublic(false); }} className={PRIMARY}>Rates are correct, go public</button>
+              <div className="mt-2 flex items-center gap-3">
+                <button type="button" disabled={pubBusy || picked.length === 0} onClick={async () => { await goPublic(); setConfirmPublic(false); }} className={PRIMARY}>
+                  {picked.length === 0 ? 'Select a transporter' : `Go public with ${picked.length}`}
+                </button>
                 <button type="button" disabled={pubBusy} onClick={() => setConfirmPublic(false)} className="text-xs font-bold text-slate-600">Cancel</button>
               </div>
             </div>
@@ -151,9 +162,10 @@ export default function LinesTable({ lines, openByLine, onChanged, invitedBy }: 
                         {l.ratesStatus === 'ok' && state('OK', OK)}
                         {l.ratesStatus === 'stale' && state('Stale 90+ days', WARN, WARN_TXT)}
                         {/* Pincodes come first, so this is the filled button only once they are in. */}
-                        <button type="button" disabled={busy === l._id} onClick={() => manageRates(l)} className={l.ratesStatus === 'none' && l.coverage.pincodes > 0 ? PRIMARY : QUIET}>
-                          {l.ratesStatus === 'none' ? 'Add rates' : l.ratesStatus === 'stale' ? 'Update' : 'Manage'}
-                        </button>
+                        {/* Saved rates reopen in the same guided steps as setup, prefilled; the first time, the existing rates editor. */}
+                        {l.ratesStatus === 'none'
+                          ? <button type="button" disabled={busy === l._id} onClick={() => manageRates(l)} className={l.coverage.pincodes > 0 ? PRIMARY : QUIET}>Add rates</button>
+                          : <Link to={reviewLink([l._id])} className={QUIET}>{l.ratesStatus === 'stale' ? 'Update' : 'Review'}</Link>}
                         {hasRatesDraft(l._id) && <span className={`text-[11px] font-semibold ${WARN_TXT}`}>Draft unpublished</span>}
                       </div>
                     </td>

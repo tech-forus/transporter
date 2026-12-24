@@ -2,7 +2,7 @@
 // ODA matrix modal (freight-compare-frontend/src/components/OdaChargeTypePicker.tsx, ChargesSection.tsx).
 // readOda/writeOda use the same saved shapes as AddVendor.tsx's priceRate.odaCharges / odaMatrix, which
 // freight-compare-backend/utils/chargeFormulas.js prices.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useModalIframePin } from '../hooks/useModalIframePin';
@@ -238,6 +238,8 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
   // What the user is editing. Saved data can't tell "Yes, amount not typed yet" from "No" (both are all zeros),
   // so once the user touches the picker, it works from its own copy instead of re-reading the saved shape.
   const [draft, setDraft] = useState<OdaState | null>(null);
+  // The levels (and 'both ends') the user had before unticking 'Different rates for ODA 1, 2 and 3': ticking it again brings them back instead of copying ODA 1 into all three.
+  const keptLevels = useRef<{ tiers?: OdaTier[]; bothEnds?: boolean }>({});
   const state = draft ?? saved;
   const set = (patch: Partial<OdaState>) => { const next = { ...state, custom: false, ...patch }; setDraft(next); onChange(next); };
   const pick = (type: OdaType) => set({ type, enabled: true, matrix: type === 'matrix' && !state.matrix.length ? DEFAULT_MATRIX : state.matrix });
@@ -281,9 +283,15 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
             <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3 dark:border-[#1d3f5c] dark:bg-white/5">
               <label className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-white">
                 <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={!!state.tiers}
-                  onChange={(e) => set(e.target.checked
-                    ? { type: 'per_kg_minimum', tiers: [0, 1, 2].map(() => ({ perKg: state.rate || 0, minimum: state.minimum || state.amount || 0 })) }
-                    : { tiers: undefined, bothEnds: undefined })} />
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      const k = keptLevels.current;
+                      set({ type: 'per_kg_minimum', tiers: k.tiers ?? [0, 1, 2].map(() => ({ perKg: state.rate || 0, minimum: state.minimum || state.amount || 0 })), ...(k.bothEnds ? { bothEnds: true } : {}) });
+                    } else {
+                      keptLevels.current = { tiers: state.tiers, bothEnds: state.bothEnds };
+                      set({ tiers: undefined, bothEnds: undefined });
+                    }
+                  }} />
                 Different rates for ODA 1, ODA 2 and ODA 3
               </label>
               {state.tiers && (

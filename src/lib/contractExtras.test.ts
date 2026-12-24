@@ -43,6 +43,12 @@ describe('readContractExtras', () => {
     expect(next.surcharges).toHaveLength(2);
   });
 
+  it('keeps the box size an odd-size charge starts at', () => {
+    const odd = { key: 'odd_size', name: 'Odd Size charges', formula: 'MAX_FLAT_PKG', value: 700, value2: 4, optional: false, minSideCm: 182.88 };
+    const [s] = readContractExtras({ pricing: { priceRate: {} }, contract: { surcharges: [odd] } }).surcharges!;
+    expect(s).toMatchObject({ minSideCm: 182.88, optional: false });
+  });
+
   it('returns nothing extra for an old-style output', () => {
     const x = readContractExtras({ pricing: { priceRate: { rovCharges: { v: 0.1, f: 0 }, odaCharges: { v: 0, f: 500 } } } });
     expect(x).toEqual({ review: [] });

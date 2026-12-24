@@ -1,4 +1,4 @@
-// src/pages/BookingsPage.tsx
+﻿// src/pages/BookingsPage.tsx
 //
 // Real-time(ish) view of bookings shippers have made against this
 // transporter's account via the "Book Now" flow — closes the loop that
@@ -866,7 +866,7 @@ const BookingsPage: React.FC<{ linesMode?: boolean }> = ({ linesMode = false }) 
   // Business and owner-operator alike: no rates yet → every "rates" entry point goes to first-time setup.
   const { needsSetup, isAggregator, setupPath } = useRateSetup();
   const publicEligible = !!usePublicStatus().status?.eligible;
-  const ratesLink = needsSetup ? setupPath : '/profile/rates';
+  const ratesLink = needsSetup ? setupPath : isAggregator ? '/lines' : '/profile/rates/edit';
 
   // Without this the embedding parent iframe never learns this page grew
   // (e.g. a modal opening), so it stays sized for the plain list and the

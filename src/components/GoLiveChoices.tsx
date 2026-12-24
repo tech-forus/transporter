@@ -1,4 +1,4 @@
-// The go-live choice, a popup over the dashboard map: which rates should every shipper see? An existing shipper contract,
+﻿// The go-live choice, a popup over the dashboard map: which rates should every shipper see? An existing shipper contract,
 // or a newly uploaded one. Every other contract stays private (the server switches those shippers to custom rates).
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -82,7 +82,7 @@ const GoLiveChoices: React.FC<Props> = ({ accountType, kycLocked, underReview, o
   // A card tied to no shipper (e.g. one just uploaded for the public) and a lone contract are preselected.
   const selected = picked || (options[0]?.id === 'main' || options.length === 1 ? options[0].id : '');
   // A shipper's own (custom) contract is shown in the rate editor; everything else is the main rate card.
-  const viewPath = links?.some((l) => l.linkId === selected && l.rateMode === 'custom') ? `/profile/rates/edit?linkId=${selected}` : '/profile/rates';
+  const viewPath = links?.some((l) => l.linkId === selected && l.rateMode === 'custom') ? `/profile/rates/edit?linkId=${selected}` : '/profile/rates/edit';
 
   const goLive = async () => {
         setBusy(true);
@@ -155,7 +155,7 @@ const GoLiveChoices: React.FC<Props> = ({ accountType, kycLocked, underReview, o
                     </select>
                   )}
                   <p className={`mb-3 mt-2 ${NOTE}`}>{needsSetup ? 'Add your rates. They go public when you save.' : business ? 'These prices will be visible to all shippers.' : 'Every shipper can see your lane rates and book you.'}</p>
-                  {!needsSetup && (!business || selected) && <Link to={business ? viewPath : '/profile/rates'} state={{ from: '/overview' }} className="mb-3 mt-1 self-start text-xs font-bold text-[color:var(--a600,#7c3aed)] underline underline-offset-2 dark:text-violet-300">View rates</Link>}
+                  {!needsSetup && (!business || selected) && <Link to={business ? viewPath : '/profile/rates/edit'} state={{ from: '/overview' }} className="mb-3 mt-1 self-start text-xs font-bold text-[color:var(--a600,#7c3aed)] underline underline-offset-2 dark:text-violet-300">View rates</Link>}
                   <button type="button" className={`${BUTTON} bg-[var(--a600,#7c3aed)] text-white`} disabled={busy || (!needsSetup && business && !selected)} onClick={needsSetup ? addRates : goLive}>{needsSetup ? 'Add rates' : business && !selected ? 'Choose a shipper first' : 'Make public'} <ArrowRight size={15} /></button>
                 </div>
 

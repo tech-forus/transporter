@@ -68,6 +68,7 @@ export function readContractExtras(utsf: any): ContractExtras {
       formula: s.formula,
       value: Number(s.value),
       ...(s.value2 != null ? { value2: Number(s.value2) } : {}),
+      ...(Number(s.minSideCm) > 0 ? { minSideCm: Number(s.minSideCm) } : {}), // odd size: billed only for a longer box
       optional: s.optional !== false,
       taxable: true,
       order: i + 1,

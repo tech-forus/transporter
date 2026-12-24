@@ -1,4 +1,4 @@
-// src/components/AvailableBidsSection.tsx
+﻿// src/components/AvailableBidsSection.tsx
 //
 // The bidding-marketplace list that used to be the whole of Dashboard.tsx —
 // moved into a Profile section since /dashboard now shows the (actually
@@ -203,7 +203,7 @@ const AvailableBidsSection: React.FC<AvailableBidsSectionProps> = ({ isIndividua
       <div className="text-center py-10 px-4 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
         <p className="text-slate-400 text-sm">No bids found in this category.</p>
         {isIndividualAccount ? (
-          <Link to="/profile/rates" className="inline-flex items-center gap-1 mt-2 text-xs font-semibold text-blue-600 hover:text-blue-700">
+          <Link to="/profile/rates/edit" className="inline-flex items-center gap-1 mt-2 text-xs font-semibold text-blue-600 hover:text-blue-700">
             Review your lane rates <ArrowRight size={12} />
           </Link>
         ) : (

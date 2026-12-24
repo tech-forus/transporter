@@ -12,12 +12,13 @@ import SignUpPage from './pages/SignUpPage';
 import SignInPage from './pages/SignInPage';
 import BiddingDetails from './pages/BiddingDetails';
 import ProfilePage from './pages/ProfilePage';
-import RatesPage from './pages/RatesPage';
+// import RatesPage from './pages/RatesPage'; // retired page, file kept (see the /profile/rates route)
 import BidsPage from './pages/BidsPage';
 import BookingsPage from './pages/BookingsPage';
 import MisDisputesPage from './pages/MisDisputesPage';
 import NotificationsPage from './pages/NotificationsPage';
 import LinesPage from './pages/LinesPage';
+import LinesReviewPage from './pages/LinesReviewPage';
 import AggregatorDashboardPage from './pages/AggregatorDashboardPage';
 import AddPrice from './pages/AddPrice';
 import OnboardPage from './pages/OnboardPage';
@@ -39,7 +40,14 @@ import ReferralAttachGate from './components/ReferralAttachGate';
 import DashboardPage from './pages/DashboardPage';
 import RatesEditorPage from './pages/RatesEditorPage';
 import SetupLanesPage from './pages/SetupLanesPage';
-import { pathAfterProfile } from './hooks/useRateSetup';
+import { pathAfterProfile, useRateSetup } from './hooks/useRateSetup';
+
+// Old links to the retired "Rate Card & Zone Rates" page land here: an aggregator on My transporters, everyone else on Profile.
+function RatesPageRetired() {
+  const { isAggregator, loaded } = useRateSetup();
+  if (!loaded) return null;
+  return <Navigate to={isAggregator ? '/lines' : '/profile'} replace />;
+}
 import { captureReferralFromUrl } from './utils/referral';
 
 // Remember a shipper invite code the moment the app loads — an already-signed-in transporter
@@ -236,13 +244,16 @@ function App() {
           <Route path="/profile/rates/edit" element={<PrivateRoute><MainLayout><KycGate><RatesEditorPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/bidding/details/:id" element={<PrivateRoute><MainLayout><KycGate><BiddingDetails /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/profile" element={<PrivateRoute><MainLayout><KycGate><ProfilePage /></KycGate></MainLayout></PrivateRoute>} />
-          <Route path="/profile/rates" element={<PrivateRoute><MainLayout><KycGate><RatesPage /></KycGate></MainLayout></PrivateRoute>} />
+          {/* "Rate Card & Zone Rates" page retired for every transporter. RatesPage.tsx is kept: to bring it back, swap this line for
+              <Route path="/profile/rates" element={<PrivateRoute><MainLayout><KycGate><RatesPage /></KycGate></MainLayout></PrivateRoute>} /> */}
+          <Route path="/profile/rates" element={<PrivateRoute><RatesPageRetired /></PrivateRoute>} />
           <Route path="/invite" element={<PrivateRoute><MainLayout><KycGate><InviteTransportersPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/profile/fleet" element={<PrivateRoute><MainLayout><KycGate><FleetPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/profile/bids" element={<PrivateRoute><MainLayout><KycGate><BidsPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/overview" element={<PrivateRoute><MainLayout><KycGate><DashboardPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/bookings" element={<PrivateRoute><MainLayout><KycGate><BookingsSwitch /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/lines" element={<PrivateRoute><MainLayout><KycGate><LinesPage /></KycGate></MainLayout></PrivateRoute>} />
+          <Route path="/lines/review" element={<PrivateRoute><MainLayout><KycGate><LinesReviewPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/lines/new" element={<PrivateRoute><MainLayout><KycGate><LinesPage /></KycGate></MainLayout></PrivateRoute>} />
           <Route path="/notifications" element={<PrivateRoute><MainLayout><NotificationsPage /></MainLayout></PrivateRoute>} />
           <Route path="/track" element={<PrivateRoute><MainLayout><TrackPage /></MainLayout></PrivateRoute>} />
