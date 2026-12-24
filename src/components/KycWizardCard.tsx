@@ -100,8 +100,8 @@ const STEPS: StepDef[] = [
   { key: 'businessPhotos', title: 'Business Location Photos', description: `Add at least ${MIN_BUSINESS_PHOTOS} photos of your office or warehouse, from different angles.` },
   { key: 'cancelledCheque', title: 'Cancelled Cheque', description: 'A cancelled cheque of your business bank account, with the account holder name printed on it.' },
   { key: 'gstCertificate', title: 'GST Certificate', description: 'Your GST registration certificate.' },
-  { key: 'coi', title: 'Certificate of Incorporation', optional: true, description: 'Only if your company is registered with the Registrar of Companies.' },
   { key: 'premisesProof', title: 'Rent Agreement or Ownership Proof', description: 'Rent agreement for your office or warehouse, or its ownership certificate or property tax receipt.' },
+  { key: 'coi', title: 'Certificate of Incorporation', optional: true, description: 'Only if your company is registered with the Registrar of Companies.' },
   { key: 'vehicleRc', title: 'Vehicle RC', description: 'RC of one vehicle. You can add more later from your profile.' },
   { key: 'driverDl', title: 'Driver DL', description: "One driver's licence. You can add more later from your profile." },
 ];

@@ -24,6 +24,24 @@ beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ d
 afterEach(() => cleanup());
 
 describe('KycWizardCard — which steps are shown', () => {
+  it('asks every required document before any optional one, step by step', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn();
+    reply({}, { kycStatus: 'not_started', needs: { pan: true, coi: true } });
+    render(<KycWizardCard onComplete={() => {}} />);
+    fireEvent.click(await screen.findByText('Start'));
+    const seen: string[] = [];
+    for (let i = 0; i < 9; i += 1) {
+      const title = document.querySelector('h3')!.textContent!;
+      seen.push(title);
+      if (i === 8) break;
+      if (title === 'Live Selfie') fireEvent.click(screen.getByText('Capture selfie'));
+      else if (title === 'Business Location Photos') fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [png(), png(), png()] } });
+      else if (!title.endsWith('(OPTIONAL)')) pick(png());
+      fireEvent.click(screen.getByRole('button', { name: /^(Next|Skip)$/ }));
+    }
+    expect(seen.slice(-3)).toEqual(['Certificate of Incorporation (OPTIONAL)', 'Vehicle RC (OPTIONAL)', 'Driver DL (OPTIONAL)']);
+  });
+
   it('a brand-new sole proprietor gets 7 steps, with the business papers before the optional RC / DL', async () => {
     reply({}, { kycStatus: 'not_started', needs: { pan: false, coi: false } });
     render(<KycWizardCard onComplete={() => {}} />);

@@ -112,14 +112,19 @@ function writeFlatOda(s: OdaState): { odaCharges: Rate; odaMatrix: Rate } {
   }
 }
 
+/** A level the carrier charges nothing for is never shown. */
+const charged = (t: OdaTier) => t.perKg > 0 || t.minimum > 0;
+/** Billed as whichever is higher, so it reads "rate OR min". */
+const rateOrMin = (perKg: number, minimum: number) => (perKg > 0 ? `₹${perKg}/kg${minimum > 0 ? ` OR min ₹${minimum}` : ''}` : `₹${minimum} flat`);
+
 export function odaSummary(s: OdaState): string {
   if (s.custom) return 'Custom setup';
   if (!s.enabled) return 'No';
-  if (s.tiers) return s.tiers.map((t, i) => `ODA ${i + 1}: ₹${t.perKg}/kg, min ₹${t.minimum}`).join(' · ');
+  if (s.tiers) return s.tiers.flatMap((t, i) => (charged(t) ? [`ODA ${i + 1}: ${rateOrMin(t.perKg, t.minimum)}`] : [])).join(' · ');
   switch (s.type) {
     case 'per_kg': return `₹${s.rate}/kg`;
     case 'per_shipment': return `₹${s.amount} flat`;
-    case 'per_kg_minimum': return `₹${s.rate}/kg, min ₹${s.minimum}`;
+    case 'per_kg_minimum': return rateOrMin(s.rate, s.minimum);
     case 'per_kg_excess': return `₹${s.base} up to ${s.limit} kg, then ₹${s.extra}/kg`;
     case 'matrix': return `${s.matrix.length} distance row${s.matrix.length === 1 ? '' : 's'}`;
     case 'negotiable': return 'Negotiable';
@@ -168,6 +173,8 @@ const Modal: React.FC<{ title: string; sub: string; onClose: () => void; wide?: 
     document.body,
   );
 };
+
+const Or = () => <span className="pb-2.5 text-[11px] font-bold text-slate-400">OR</span>;
 
 const doneBtn = 'rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700';
 
@@ -242,18 +249,23 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
   const keptLevels = useRef<{ tiers?: OdaTier[]; bothEnds?: boolean }>({});
   const state = draft ?? saved;
   const set = (patch: Partial<OdaState>) => { const next = { ...state, custom: false, ...patch }; setDraft(next); onChange(next); };
+  // ODA levels with a row in the popup: the ones charged when it was opened, plus the ones added since.
+  const [levels, setLevels] = useState<number[]>([]);
+  const openPopup = () => { setLevels((state.tiers ?? []).flatMap((t, i) => (charged(t) ? [i] : []))); setOpen(true); };
+  const rows = levels.length ? levels : [0, 1, 2];
+  const view = () => (state.type === 'matrix' && !state.custom ? setMatrixOpen(true) : openPopup());
   const pick = (type: OdaType) => set({ type, enabled: true, matrix: type === 'matrix' && !state.matrix.length ? DEFAULT_MATRIX : state.matrix });
 
   return (
     <>
       <div className="flex items-center justify-end gap-1.5">
         <select aria-label="ODA charged" value={state.enabled ? 'yes' : 'no'}
-          onChange={(e) => { if (e.target.value === 'yes') { set({ enabled: true }); setOpen(true); } else set({ enabled: false }); }}
+          onChange={(e) => { if (e.target.value === 'yes') { set({ enabled: true }); openPopup(); } else set({ enabled: false }); }}
           className="h-[30px] w-20 rounded border border-slate-200 bg-white px-1 text-xs font-semibold text-slate-700 shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-400 dark:border-[#1d3f5c] dark:bg-[#0b1d2e] dark:text-white">
           <option value="no">No</option>
           <option value="yes">Yes</option>
         </select>
-        {state.enabled && <button type="button" onClick={() => setOpen(true)} className="text-xs font-semibold text-blue-600 hover:underline">Change</button>}
+        {state.enabled && <button type="button" onClick={view} className="text-xs font-semibold text-blue-600 hover:underline">View</button>}
       </div>
 
       {open && (
@@ -285,6 +297,7 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
                 <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={!!state.tiers}
                   onChange={(e) => {
                     if (e.target.checked) {
+                      setLevels([]);
                       const k = keptLevels.current;
                       set({ type: 'per_kg_minimum', tiers: k.tiers ?? [0, 1, 2].map(() => ({ perKg: state.rate || 0, minimum: state.minimum || state.amount || 0 })), ...(k.bothEnds ? { bothEnds: true } : {}) });
                     } else {
@@ -296,13 +309,17 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
               </label>
               {state.tiers && (
                 <div className="mt-2 space-y-2">
-                  <p className="text-[12px] text-slate-500">Each pincode in your list says which level it is. A pincode with no level pays ODA 1. Flat fee? Put 0 in per kg.</p>
-                  {state.tiers.map((t, i) => (
+                  <p className="text-[12px] text-slate-500">Each pincode in your list says which level it is. A pincode with no level pays ODA 1. The higher of rate and minimum is billed. Flat fee? Put 0 in per kg.</p>
+                  {state.tiers.map((t, i) => rows.includes(i) && (
                     <div key={i} className="flex flex-wrap items-end gap-2">
                       <span className="w-14 pb-2 text-[12px] font-extrabold text-violet-700">ODA {i + 1}</span>
                       <Field label="Rate" unit="₹/KG" value={t.perKg} onChange={(perKg) => set({ tiers: state.tiers!.map((x, j) => (j === i ? { ...x, perKg } : x)) })} />
+                      <Or />
                       <Field label="Minimum" unit="₹" value={t.minimum} onChange={(minimum) => set({ tiers: state.tiers!.map((x, j) => (j === i ? { ...x, minimum } : x)) })} />
                     </div>
+                  ))}
+                  {[0, 1, 2].filter((i) => !rows.includes(i)).map((i) => (
+                    <button key={i} type="button" onClick={() => setLevels([...rows, i].sort())} className="mr-3 text-[12px] font-semibold text-violet-700 hover:underline">+ Add ODA {i + 1}</button>
                   ))}
                 </div>
               )}
@@ -319,6 +336,7 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
                   {opt.type === 'per_shipment' && <Field label="Flat Amount" unit="₹" value={state.amount} onChange={(amount) => set({ amount })} autoFocus />}
                   {opt.type === 'per_kg_minimum' && <>
                     <Field label="Rate" unit="₹/KG" value={state.rate} onChange={(rate) => set({ rate })} autoFocus />
+                    <div className="self-end"><Or /></div>
                     <Field label="Minimum" unit="₹" value={state.minimum} onChange={(minimum) => set({ minimum })} />
                   </>}
                   {opt.type === 'per_kg_excess' && <>
@@ -341,7 +359,10 @@ const OdaPicker: React.FC<{ state: OdaState; onChange: (s: OdaState) => void; on
 
       {matrixOpen && (
         <Modal wide title="ODA Matrix Configuration" sub="Configure distance and weight bands for Out of Delivery Area charges." onClose={() => setMatrixOpen(false)}
-          footer={<button type="button" onClick={() => setMatrixOpen(false)} className={doneBtn}>Done</button>}>
+          footer={<>
+            <button type="button" onClick={() => { setMatrixOpen(false); openPopup(); }} className="mr-auto text-xs font-semibold text-blue-600 hover:underline">Change charge type</button>
+            <button type="button" onClick={() => setMatrixOpen(false)} className={doneBtn}>Done</button>
+          </>}>
           <MatrixEditor value={state.matrix} onChange={(matrix) => set({ type: 'matrix', enabled: true, matrix })} />
         </Modal>
       )}

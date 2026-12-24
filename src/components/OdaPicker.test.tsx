@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import OdaPicker, { readOda, writeOda } from './OdaPicker';
+import OdaPicker, { readOda, writeOda, odaSummary } from './OdaPicker';
 
 afterEach(cleanup);
 
@@ -16,7 +16,7 @@ function mount() {
   const out: { last: ReturnType<typeof writeOda> | null } = { last: null };
   const onChange = vi.fn((s) => { out.last = writeOda(s); });
   render(<OdaPicker state={readOda(V4, undefined)} onChange={onChange} />);
-  fireEvent.click(screen.getByText('Change'));
+  fireEvent.click(screen.getByText('View'));
   return { out, box: () => screen.getByLabelText(/Different rates for ODA 1/) as HTMLInputElement };
 }
 
@@ -45,8 +45,39 @@ describe('OdaPicker: "Different rates for ODA 1, 2 and 3"', () => {
   it('with no levels before, ticking still starts from the flat rule', () => {
     const out: { last: ReturnType<typeof writeOda> | null } = { last: null };
     render(<OdaPicker state={readOda({ type: 'per_kg_minimum', perKg: 3, minimum: 450 }, undefined)} onChange={(s) => { out.last = writeOda(s); }} />);
-    fireEvent.click(screen.getByText('Change'));
+    fireEvent.click(screen.getByText('View'));
     fireEvent.click(screen.getByLabelText(/Different rates for ODA 1/));
     expect(levels(out.last!.odaCharges)).toBe('3/450 3/450 3/450');
+  });
+});
+
+describe('OdaPicker: only what the carrier charges is shown', () => {
+  const one = { ...V4, tiers: { '1': V4.tiers['1'], '2': { perKg: 0, minimum: 0 }, '3': { perKg: 0, minimum: 0 } } };
+
+  it('leaves zero levels out of the summary and writes OR between rate and minimum', () => {
+    expect(odaSummary(readOda(one, undefined))).toBe('ODA 1: ₹3/kg OR min ₹450');
+    expect(odaSummary(readOda({ type: 'per_kg_minimum', perKg: 3, minimum: 450 }, undefined))).toBe('₹3/kg OR min ₹450');
+  });
+
+  it('hides zero levels in the popup until the user adds one', () => {
+    render(<OdaPicker state={readOda(one, undefined)} onChange={() => {}} />);
+    fireEvent.click(screen.getByText('View'));
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(2);
+    expect(screen.getAllByText('OR')).toHaveLength(1);
+    fireEvent.click(screen.getByText('+ Add ODA 2'));
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(4);
+  });
+
+  it('writes OR between the two fields of "Per kg + minimum"', () => {
+    render(<OdaPicker state={readOda({ type: 'per_kg_minimum', perKg: 3, minimum: 450 }, undefined)} onChange={() => {}} />);
+    fireEvent.click(screen.getByText('View'));
+    expect(screen.getAllByText('OR')).toHaveLength(1);
+  });
+
+  it('View on a slab table opens the table itself', () => {
+    const matrix = [{ minDist: 0, maxDist: null, bands: [{ minKg: 0, maxKg: null, charge: 500 }] }];
+    render(<OdaPicker state={readOda({ billingType: 'matrix' }, { matrix })} onChange={() => {}} />);
+    fireEvent.click(screen.getByText('View'));
+    expect(screen.getByRole('dialog', { name: 'ODA Matrix Configuration' })).toBeTruthy();
   });
 });

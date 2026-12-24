@@ -294,7 +294,7 @@ const ChargesEditor: React.FC<{ rate: Rate; onChange: (key: string, value: unkno
         {cardRow('rovCharges')}
         <Row label="ODA Charges" wide tip="Out of Delivery Area surcharge — per KG, flat fee, per KG with a floor, base + extra, slab matrix, or negotiable"
           note={oda.custom ? 'Custom ODA setup, kept as it is. Pick a type under Edit to replace it.' : undefined}
-          type={<span className="text-xs text-slate-500">{odaSummary(oda)}</span>}
+          type={<span className="text-xs text-slate-500">{oda.enabled || oda.custom ? '' : 'No'}</span>}
           value={<OdaPicker state={oda} onChange={(next) => { const w = writeOda(next); onChange('odaCharges', w.odaCharges); onChange('odaMatrix', w.odaMatrix); }} />}
           unit="" />
         {cardRow('handlingCharges')}

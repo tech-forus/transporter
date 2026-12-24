@@ -55,7 +55,7 @@ import ReviewDecisionsModal from "../components/ReviewDecisionsModal";
 import { withContractExtras, describeTypedCharge, plainReview, REVIEW_STORAGE_KEY, askableReview, type ReviewItem, type ParsedCharge } from "../lib/contractExtras";
 import { useAuth } from "../hooks/useAuth";
 import { Upload, X, CheckCircle2, Undo2 } from "lucide-react";
-import OdaPicker, { readOda, writeOda, odaSummary } from "../components/OdaPicker";
+import OdaPicker, { readOda, writeOda } from "../components/OdaPicker";
 import ChargeSentenceInput from "../components/ChargeSentenceInput";
 
 // --- Type Definitions ---
@@ -1569,11 +1569,7 @@ export default function AddPrice() {
         <React.Fragment key="odaCharges">
           <tr className="hover:bg-slate-50/50 transition-colors">
             <td className={`p-0.5 border-r border-slate-200 font-medium text-slate-700 text-[13px] ${opts?.indent ? 'pl-5' : 'pl-3'}`}>{label}</td>
-            <td colSpan={2} className="px-2 py-1.5 border-r border-slate-200 text-[13px] text-slate-700">
-              {oda.enabled ? odaSummary(oda) || 'Set' : 'Not charged'}
-              {oda.type === 'matrix' && oda.enabled && oda.matrix.length > 0 && <span className="ml-1 text-slate-500">(weight / distance slabs)</span>}
-              {oda.custom && <span className="ml-1 text-slate-500">(custom)</span>}
-            </td>
+            <td colSpan={2} className="px-2 py-1.5 border-r border-slate-200 text-[13px] text-slate-500">{oda.custom ? 'Custom setup' : oda.enabled ? '' : 'Not charged'}</td>
             <td className="p-1"><OdaPicker state={oda} onChange={setOdaState} onSentence={applyOda} /></td>
           </tr>
         </React.Fragment>
