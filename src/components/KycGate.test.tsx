@@ -24,15 +24,15 @@ describe('KycGate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go public' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByText('Complete Your KYC')).toBeTruthy());
-    expect(screen.getByText('Aadhaar Card')).toBeTruthy();
+    expect(screen.getByText('Business Location Photos')).toBeTruthy();
   });
-  it('asks an aggregator for Aadhaar, and lets it skip the vehicle and driver papers', async () => {
-    status({ aggregator: true });
+  it('asks an aggregator for the same two sign-up documents', async () => {
+    status({ aggregator: true, needs: { gst: true } });
     render(<KycGate><Page /></KycGate>);
     fireEvent.click(await screen.findByRole('button', { name: 'Go public' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
-    await waitFor(() => expect(screen.getByText('Aadhaar Card')).toBeTruthy());
-    expect(screen.getByText(/of 7/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Step 1 of 2/)).toBeTruthy());
+    expect(screen.queryByText('Aadhaar Card')).toBeNull();
   });
   it('lets a verified account through to the page', async () => {
     status({ kycStatus: 'verified' });

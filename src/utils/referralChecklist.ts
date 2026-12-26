@@ -12,12 +12,8 @@ const KYC_SECTION: ChecklistSection = {
   title: 'Right after sign-up: KYC',
   subtitle: 'You may be asked for these before you can use your dashboard. JPG, PNG or PDF, up to 5 MB each.',
   items: [
-    { id: 'kyc.aadhaar', label: 'Aadhaar card', hint: 'Of the company representative (or yourself, if you are an individual).' },
-    { id: 'kyc.pan', label: 'PAN card' },
-    { id: 'kyc.selfie', label: 'A live selfie', hint: 'Taken with your camera on the spot to match your Aadhaar. It cannot be uploaded from the gallery.' },
+    { id: 'kyc.gstCertificate', label: 'GST certificate', hint: 'Your GST registration certificate.' },
     { id: 'kyc.photos', label: 'Photos of your office or warehouse', hint: 'At least 3, from different angles.' },
-    { id: 'kyc.coi', label: 'Certificate of Incorporation (COI)' },
-    { id: 'kyc.premises', label: 'Rent agreement or ownership proof', hint: 'For your office or warehouse.' },
   ],
 };
 

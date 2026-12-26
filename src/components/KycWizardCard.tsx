@@ -106,8 +106,9 @@ const STEPS: StepDef[] = [
   { key: 'driverDl', title: 'Driver DL', description: "One driver's licence. You can add more later from your profile." },
 ];
 
-// Until the status loads: these steps are asked only when the server says so, so they are not in the default list.
-const DEFAULT_STEPS = STEPS.filter((s) => !['loadType', 'pan', 'gstCertificate', 'coi'].includes(s.key));
+// Sign-up asks only for these. Everything else is added from the profile, and appears here only to redo a rejected one.
+const SIGNUP_KEYS: StepDef['key'][] = ['loadType', 'businessPhotos', 'gstCertificate'];
+const DEFAULT_STEPS = STEPS.filter((s) => s.key === 'businessPhotos' || s.key === 'gstCertificate');
 
 const LOAD_TYPES = [
   { key: 'ptl', title: 'Part load (PTL)', text: 'Many customers share one truck. Price is per kg.', Icon: Package },
@@ -208,7 +209,8 @@ export default function KycWizardCard({ onComplete }: KycWizardCardProps) {
         const base = STEPS
           .filter((s) => {
             const flag = ({ loadType: 'loadType', pan: 'pan', gstCertificate: 'gst', coi: 'coi' } as const)[s.key as 'pan'];
-            return flag ? !!data.needs?.[flag] : true;
+            if (flag && !data.needs?.[flag]) return false;
+            return SIGNUP_KEYS.includes(s.key) || data.documents?.[s.key as SingleFileKey]?.status === 'rejected';
           })
           .map(data.aggregator ? forAggregator : forBusiness);
         setBaseSteps(base);

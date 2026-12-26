@@ -216,8 +216,9 @@ export default function OnboardPage({ embedded = false, title, onManual, onDone,
         </div>
       )}
 
-      {!busy && !saved && !question && !result && (
-        <div className={`${card} space-y-4`}>
+      {/* Stays on screen behind the reading pop-up, so the first upload never leaves a blank page. */}
+      {!saved && !question && !result && (
+        <div className={`${card} space-y-4 ${busy ? 'pointer-events-none select-none' : ''}`} aria-busy={!!busy}>
           <div>
             {title ?? (!embedded && <h1 className="text-xl font-extrabold">Add your rates</h1>)}
             {!embedded && <p className={muted}>Add your rate quotation (PDF) and your pincode list (Excel or CSV). Selling other couriers too? Add one list for each.</p>}

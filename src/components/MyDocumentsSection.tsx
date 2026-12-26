@@ -36,6 +36,9 @@ const DOCS: { kind: Kind; title: string; hint: string; paper?: boolean }[] = [
   { kind: 'coi', title: 'Certificate of incorporation', hint: 'Issued by the Registrar of Companies', paper: true },
 ];
 
+// Asked at sign-up; the rest are added later for the Verified tag.
+const SIGNUP_KINDS: Kind[] = ['businessPhotos', 'gstCertificate'];
+
 // How many of the required KYC documents are uploaded (same row rule as the list below) - feeds the Profile summary tile.
 export const kycProgress = (data: MyDocuments | null | undefined) => {
   if (!data) return null;
@@ -136,7 +139,7 @@ const DocTile: React.FC<TileProps> = ({ title, hint, info, kind, locked, onRepla
   const btn = 'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold';
 
   const [statusText, statusClass] = info ? STATUS[status] ?? STATUS.pending
-    : locked ? ['Not added', 'text-slate-500'] : ['Missing', 'font-semibold text-amber-600'];
+    : locked || !SIGNUP_KINDS.includes(kind) ? ['Not added', 'text-slate-500'] : ['Missing', 'font-semibold text-amber-600'];
 
   // One table row per document. Upload date and file name live in the tooltip.
   return (
@@ -204,6 +207,9 @@ const MyDocumentsSection: React.FC<{ docs: ReturnType<typeof useMyDocuments>; fl
 
         {data && (
           <>
+            {!locked && data.needs?.papers && rows.some((d) => d.kind !== 'coi' && !data.documents[d.kind]) && (
+              <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-medium text-blue-800">Add all the documents below to get the Verified tag.</p>
+            )}
             <div>
             <div className={`${COLS} hidden border-b border-slate-200 pb-1 text-xs text-slate-500 dark:border-[#1d3f5c] dark:text-[#8fb0cf] sm:grid`}>
               <span>Document</span><span>Status</span><span className="text-right">Action</span>
